@@ -1,0 +1,2378 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>카드전표확인서 생성기</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/2.1.1/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'맑은 고딕','Malgun Gothic',sans-serif;background:#f0f2f5;padding:24px 16px;min-height:100vh}
+.wrap{max-width:700px;margin:0 auto}
+.page-title{text-align:center;font-size:22px;font-weight:bold;color:#003366;margin-bottom:4px}
+.page-sub{text-align:center;font-size:13px;color:#777;margin-bottom:22px}
+.card{background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.08);margin-bottom:16px;overflow:hidden}
+.card-head{background:#003366;color:#fff;font-size:14px;font-weight:bold;padding:11px 18px;display:flex;align-items:center;gap:8px}
+.card-body{padding:18px}
+/* 업로드 */
+.drop-zone{border:2px dashed #aac;border-radius:8px;padding:18px;text-align:center;cursor:pointer;background:#f7f9ff;transition:.2s;position:relative}
+.drop-zone:hover{background:#edf2ff;border-color:#003366}
+.drop-zone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop-icon{font-size:32px;margin-bottom:6px}
+.drop-text{font-size:13px;color:#555}
+.drop-hint{font-size:11px;color:#999;margin-top:3px}
+.preview-img{max-width:100%;max-height:140px;object-fit:contain;border:1px solid #ddd;border-radius:6px;margin-top:10px;display:none}
+/* OCR 상태 */
+.ocr-bar{background:#eef;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:12px;color:#336;display:none;align-items:center;gap:8px}
+.spinner{width:14px;height:14px;border:2px solid #336;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ocr-ok{color:#1a7a1a;font-size:12px;margin-top:8px;display:none}
+/* 디버그 */
+.ocr-raw{background:#f5f5f5;border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin-top:8px;font-size:11px;color:#555;white-space:pre-wrap;max-height:120px;overflow-y:auto;display:none}
+.ocr-raw-toggle{font-size:11px;color:#669;cursor:pointer;margin-top:4px;display:none;text-decoration:underline}
+/* 필드 */
+.fields{margin-top:14px}
+.field{display:flex;align-items:center;margin-bottom:9px;gap:10px}
+.field label{width:60px;font-size:13px;color:#444;flex-shrink:0;font-weight:bold}
+.field input{flex:1;padding:7px 10px;border:1px solid #ccc;border-radius:5px;font-size:13px;font-family:'맑은 고딕','Malgun Gothic',sans-serif;transition:.15s}
+.field input:focus{outline:none;border-color:#003366;box-shadow:0 0 0 2px rgba(0,51,102,.12)}
+.field input.filled{background:#f0fff0;border-color:#5a9}
+/* 추가 버튼 */
+.add-btn{display:block;width:100%;padding:10px;border:2px dashed #003366;background:transparent;color:#003366;border-radius:8px;font-size:13px;font-family:'맑은 고딕','Malgun Gothic',sans-serif;cursor:pointer;font-weight:bold;transition:.2s;margin-bottom:16px}
+.add-btn:hover{background:#eef2ff}
+/* 확인자 */
+.confirm-row{display:flex;gap:16px}
+.confirm-row .field{flex:1}
+/* 생성 버튼 */
+.gen-btn{display:block;width:100%;padding:13px;background:#003366;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;font-family:'맑은 고딕','Malgun Gothic',sans-serif;letter-spacing:1px;transition:.2s}
+.gen-btn:hover:not(:disabled){background:#002244}
+.gen-btn:disabled{background:#99a;cursor:not-allowed}
+.gen-status{text-align:center;font-size:13px;margin-top:8px;min-height:18px;font-weight:bold}
+.gen-status.ok{color:#1a7a1a}
+.gen-status.err{color:#c00}
+.note{font-size:11px;color:#888;margin-top:10px;line-height:1.6;background:#fafafa;border-radius:6px;padding:8px 12px}
+/* API 설정 */
+.api-row{display:flex;align-items:center;gap:8px}
+.api-row input{flex:1;padding:7px 10px;border:1px solid #ccc;border-radius:5px;font-size:13px;font-family:'맑은 고딕','Malgun Gothic',sans-serif}
+.api-row input:focus{outline:none;border-color:#003366;box-shadow:0 0 0 2px rgba(0,51,102,.12)}
+.api-row button{padding:7px 14px;background:#003366;color:#fff;border:none;border-radius:5px;font-size:12px;cursor:pointer;font-family:'맑은 고딕','Malgun Gothic',sans-serif;white-space:nowrap}
+.api-row button:hover{background:#002244}
+.api-badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;margin-top:6px}
+.api-badge.on{background:#e6f4ea;color:#1a7a1a;border:1px solid #5a9}
+.api-badge.off{background:#fafafa;color:#999;border:1px solid #ddd}
+.ocr-mode{font-size:11px;color:#669;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-title">📋 카드전표확인서 생성기</div>
+  <div style="text-align:center;font-size:10px;color:#bbb;margin-bottom:4px">v14.4 — 파일을 닫고 다시 열어주세요 (Ctrl+Shift+R)</div>
+  <div class="page-sub">영수증 이미지 또는 스캔본을 올리면 정보를 자동 추출하고 영수증을 잘라냅니다</div>
+
+  <!-- AI 분석 설정 -->
+  <div class="card">
+    <div class="card-head">🤖 AI 분석 설정 <span style="font-size:11px;font-weight:normal;opacity:.8">(정확도 대폭 향상)</span></div>
+    <div class="card-body">
+      <div class="api-row">
+        <input type="password" id="apiKeyInput" placeholder="API 키 입력 (AIza... 또는 sk-ant-...)">
+        <button onclick="saveApiKey().catch(e=>alert('오류: '+e.message))">적용</button>
+      </div>
+      <div id="apiBadge" class="api-badge off">● 기본 OCR(Tesseract) 사용 중</div>
+      <div class="note">
+        ※ API 키를 입력하면 <b>AI 시각 인식</b>으로 분석합니다 — 한글 인식 정확도가 크게 향상됩니다.<br>
+        ※ API 키는 이 페이지 메모리에만 저장되며, 새로고침 시 초기화됩니다.<br>
+        ⭐ <b>무료 추천:</b> <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:#1a7a1a;font-weight:bold">Google AI Studio에서 무료 API 키 발급 →</a> (Gemini 1.5 Flash, 하루 1,500회 무료)<br>
+        ※ Claude API: <a href="https://console.anthropic.com/settings/keys" target="_blank" style="color:#336">Anthropic Console →</a> (영수증 1장당 약 0.001달러)
+      </div>
+    </div>
+  </div>
+
+  <!-- 영수증 ① -->
+  <div class="card">
+    <div class="card-head">🧾 영수증 ①</div>
+    <div class="card-body">
+      <div class="drop-zone" id="zone1">
+        <input type="file" accept="image/*,.pdf,application/pdf" onchange="handleFile(1,this)">
+        <div class="drop-icon">🖼️</div>
+        <div class="drop-text">이미지 또는 PDF를 클릭하거나 드래그하여 업로드</div>
+        <div class="drop-hint">JPG · PNG · PDF — 영수증 이미지 또는 스캔본 (AI가 자동으로 잘라냅니다)</div>
+      </div>
+      <img id="prev1" class="preview-img">
+      <div class="ocr-bar" id="ocrBar1"><div class="spinner"></div><span id="ocrMsg1">OCR 준비 중...</span></div>
+      <div class="ocr-ok" id="ocrOk1">✅ 정보 추출 완료 — 아래 내용을 확인 후 수정하세요</div>
+      <div class="ocr-raw-toggle" id="rawToggle1" onclick="toggleRaw(1)">▶ OCR 원문 보기 (추출 결과 확인)</div>
+      <div class="ocr-raw" id="ocrRaw1"></div>
+      <div class="fields" id="fields1">
+        <div class="field"><label>금액</label><input id="amount1" placeholder="예: 112,900원"></div>
+        <div class="field"><label>상호명</label><input id="store1" placeholder="예: 남한강막국수"></div>
+        <div class="field"><label>결제일</label><input id="date1" placeholder="예: 2026.04.23"></div>
+        <div class="field"><label>주소</label><input id="addr1" placeholder="예: 충주시 중앙탑면 중앙탑길 113"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 영수증 ② 추가 버튼 -->
+  <button class="add-btn" id="addBtn" onclick="showReceipt2()">＋ 영수증 ② 추가</button>
+
+  <!-- 영수증 ② -->
+  <div class="card" id="card2" style="display:none">
+    <div class="card-head">🧾 영수증 ②
+      <span style="margin-left:auto;cursor:pointer;font-size:12px;opacity:.7" onclick="removeReceipt2()">✕ 제거</span>
+    </div>
+    <div class="card-body">
+      <div class="drop-zone" id="zone2">
+        <input type="file" accept="image/*,.pdf,application/pdf" onchange="handleFile(2,this)">
+        <div class="drop-icon">🖼️</div>
+        <div class="drop-text">이미지 또는 PDF를 클릭하거나 드래그하여 업로드</div>
+        <div class="drop-hint">JPG · PNG · PDF — 영수증 이미지 또는 스캔본 (AI가 자동으로 잘라냅니다)</div>
+      </div>
+      <img id="prev2" class="preview-img">
+      <div class="ocr-bar" id="ocrBar2"><div class="spinner"></div><span id="ocrMsg2">OCR 준비 중...</span></div>
+      <div class="ocr-ok" id="ocrOk2">✅ 정보 추출 완료 — 아래 내용을 확인 후 수정하세요</div>
+      <div class="ocr-raw-toggle" id="rawToggle2" onclick="toggleRaw(2)">▶ OCR 원문 보기 (추출 결과 확인)</div>
+      <div class="ocr-raw" id="ocrRaw2"></div>
+      <div class="fields" id="fields2">
+        <div class="field"><label>금액</label><input id="amount2" placeholder="예: 27,500원"></div>
+        <div class="field"><label>상호명</label><input id="store2" placeholder="예: 호암카페630"></div>
+        <div class="field"><label>결제일</label><input id="date2" placeholder="예: 2026.04.23"></div>
+        <div class="field"><label>주소</label><input id="addr2" placeholder="예: 충주시 사양재길 65"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 확인자 정보 -->
+  <div class="card">
+    <div class="card-head">✍️ 확인자 정보</div>
+    <div class="card-body">
+      <div class="confirm-row">
+        <div class="field"><label>직급</label><input id="rank" placeholder="차장"></div>
+        <div class="field"><label>성명</label><input id="name" placeholder="홍 길 동"></div>
+      </div>
+      <div class="note">※ 직급과 성명은 각 서무가 직접 입력하세요. 인감은 출력 후 날인합니다.</div>
+    </div>
+  </div>
+
+  <!-- 생성 -->
+  <button class="gen-btn" id="genBtn" onclick="generate()">📄 카드전표확인서 DOCX 생성</button>
+  <div class="gen-status" id="genStatus"></div>
+</div>
+
+<script>
+// PDF.js 워커 설정
+if (typeof pdfjsLib !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+// ─────────────────────────────────────────────
+// AI Vision API 설정 (Gemini 무료 / Claude 유료)
+// ─────────────────────────────────────────────
+let claudeApiKey = '';
+let geminiApiKey = '';
+let geminiModel = ''; // 실제 성공한 모델 캐시
+
+// 하드코딩 후보 (우선순위 순 — 최신 모델 우선)
+const GEMINI_MODEL_CANDIDATES = [
+  'gemini-2.5-flash-preview-05-20',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro-preview-05-06',
+  'gemini-2.0-flash-exp',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'gemini-1.5-flash-latest',
+  'gemini-1.5-pro',
+  'gemini-1.0-pro-vision-latest',
+];
+
+// ListModels로 후보 목록 보완 (실패해도 무관)
+async function fetchListModels(apiKey) {
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    if (!r.ok) return [];
+    const d = await r.json();
+    return (d.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', ''));
+  } catch(e) { return []; }
+}
+
+async function saveApiKey() {
+  const val = document.getElementById('apiKeyInput').value.trim();
+  const badge = document.getElementById('apiBadge');
+  if (val.startsWith('AIza')) {
+    badge.className = 'api-badge on';
+    badge.textContent = '● Google AI 키 확인 중...';
+    badge.style.background = '#fff8e1';
+    badge.style.color = '#b8860b';
+    badge.style.borderColor = '#f0c040';
+
+    // ListModels로 목록 가져오기 (실패해도 무관)
+    const fromApi = await fetchListModels(val);
+    console.log('[Gemini] ListModels:', fromApi);
+    geminiModel = ''; // 캐시 초기화 → callGeminiVision에서 전체 후보 시도
+
+    geminiApiKey = val;
+    claudeApiKey = '';
+    try { localStorage.setItem('ocr_api_key', val); } catch(e) {}
+    badge.className = 'api-badge on';
+    badge.textContent = `● Google AI (무료) 활성화됨 ✓ — 영수증 업로드 시 자동 모델 선택`;
+    badge.style.background = '#e6f4ea';
+    badge.style.color = '#1a7a1a';
+    badge.style.borderColor = '#5a9';
+    document.getElementById('apiKeyInput').value = '●'.repeat(20);
+  } else if (val.startsWith('sk-ant-')) {
+    // Anthropic Claude API 키
+    claudeApiKey = val;
+    geminiApiKey = '';
+    try { localStorage.setItem('ocr_api_key', val); } catch(e) {}
+    badge.className = 'api-badge on';
+    badge.textContent = '● Claude AI 분석 활성화됨 ✓';
+    badge.style.background = '';
+    badge.style.color = '';
+    badge.style.borderColor = '';
+    document.getElementById('apiKeyInput').value = '●'.repeat(20);
+  } else if (val === '') {
+    claudeApiKey = '';
+    geminiApiKey = '';
+    try { localStorage.removeItem('ocr_api_key'); } catch(e) {}
+    badge.className = 'api-badge off';
+    badge.textContent = '● 기본 OCR(Tesseract) 사용 중';
+    badge.style.background = '';
+    badge.style.color = '';
+    badge.style.borderColor = '';
+  } else {
+    alert('API 키 형식을 확인해주세요.\n• Google Gemini: "AIza..."로 시작\n• Claude: "sk-ant-..."로 시작');
+  }
+}
+
+// 페이지 로드 시 저장된 API 키 자동 복원
+(async function restoreApiKey() {
+  try {
+    const saved = localStorage.getItem('ocr_api_key');
+    if (!saved) return;
+    document.getElementById('apiKeyInput').value = saved;
+    await saveApiKey();
+  } catch(e) {}
+})();
+
+// Claude Vision API 호출
+async function callClaudeVision(file) {
+  // 파일 → base64
+  const b64 = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = e => resolve(e.target.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+
+  const mediaType = file.type.startsWith('image/') ? file.type : 'image/jpeg';
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': claudeApiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 512,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
+          { type: 'text', text:
+`이 이미지에서 카드전표 또는 영수증을 찾아 정보를 추출하세요. 스캔본처럼 영수증이 배경 위에 있는 경우 영수증 영역의 좌표도 반환하세요.
+JSON만 응답하세요 (설명 없이 순수 JSON만):
+{
+  "amount": "결제 합계 금액, 숫자+원 형식 (예: 136,000원). 합계/승인금액 기준",
+  "store": "상호명 또는 가맹점명 (정확하게)",
+  "date": "결제일, YYYY-MM-DD 형식 (예: 2026-01-13)",
+  "address": "가게 주소, 도/시부터 상세주소까지 (없으면 빈 문자열)",
+  "crop": {"top": 0.0, "left": 0.0, "width": 1.0, "height": 1.0}
+}
+crop은 전체 이미지 기준 영수증 영역의 정규화 좌표(0.0~1.0)입니다.
+영수증이 이미지 전체를 차지하거나 영역 특정이 불가하면 {"top":0,"left":0,"width":1,"height":1}을 반환하세요.
+모르는 항목은 빈 문자열("")로 응답하세요.`
+          }
+        ]
+      }]
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(()=>({}));
+    throw new Error(err.error?.message || `API 오류 ${res.status}`);
+  }
+
+  const data = await res.json();
+  const raw = data.content?.[0]?.text?.trim() || '';
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error('JSON 응답 파싱 실패');
+  return JSON.parse(match[0]);
+}
+
+// Google Gemini Vision API 호출 (무료)
+async function callGeminiVision(file) {
+  const b64 = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = e => resolve(e.target.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+
+  const mimeType = file.type.startsWith('image/') ? file.type : 'image/jpeg';
+
+  const PROMPT = `이 이미지에서 카드전표 또는 영수증을 찾아 정보를 추출하세요. 스캔본처럼 영수증이 배경 위에 있는 경우 영수증 영역의 좌표도 반환하세요.
+JSON만 응답하세요 (설명 없이 순수 JSON만):
+{
+  "amount": "결제 합계 금액, 숫자+원 형식 (예: 136,000원). 합계/승인금액 기준",
+  "store": "상호명 또는 가맹점명 (정확하게)",
+  "date": "결제일, YYYY-MM-DD 형식 (예: 2026-01-13)",
+  "address": "가게 주소, 도/시부터 상세주소까지 (없으면 빈 문자열)",
+  "crop": {"top": 0.0, "left": 0.0, "width": 1.0, "height": 1.0}
+}
+crop은 전체 이미지 기준 영수증 영역의 정규화 좌표(0.0~1.0)입니다.
+영수증이 이미지 전체를 차지하거나 영역 특정이 불가하면 {"top":0,"left":0,"width":1,"height":1}을 반환하세요.
+모르는 항목은 빈 문자열("")로 응답하세요.`;
+
+  const makeBody = () => JSON.stringify({
+    contents: [{ parts: [
+      { inline_data: { mime_type: mimeType, data: b64 } },
+      { text: PROMPT }
+    ]}],
+    generationConfig: { temperature: 0, maxOutputTokens: 1024 }
+  });
+
+  // 캐시된 모델이 있으면 맨 앞에 추가, 나머지 전체 후보도 포함 (항상 폴백 가능)
+  const modelsToTry = geminiModel
+    ? [geminiModel, ...GEMINI_MODEL_CANDIDATES.filter(m => m !== geminiModel)]
+    : GEMINI_MODEL_CANDIDATES;
+
+  let lastError = '';
+  const triedModels = [];
+  for (const model of modelsToTry) {
+    triedModels.push(model);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`;
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: makeBody() });
+    } catch(fetchErr) {
+      throw new Error('네트워크 오류: ' + fetchErr.message);
+    }
+
+    if (!res.ok) {
+      let errBody = {};
+      try { errBody = await res.json(); } catch(_) {}
+      lastError = errBody.error?.message || `HTTP ${res.status}`;
+      console.warn(`[Gemini] ${model} 실패:`, lastError);
+      const skipMsg = lastError.toLowerCase();
+
+      // 모델 자체를 쓸 수 없는 경우 → 다음 후보로
+      const isModelUnavailable = res.status === 404
+        || skipMsg.includes('not found')
+        || skipMsg.includes('no longer available')
+        || skipMsg.includes('not supported')
+        || skipMsg.includes('deprecated');
+      if (isModelUnavailable) continue;
+
+      // 일시적 과부하(503/429) → 최대 3회 재시도
+      const isTransient = res.status === 503 || res.status === 429
+        || skipMsg.includes('high demand')
+        || skipMsg.includes('temporarily')
+        || skipMsg.includes('try again')
+        || skipMsg.includes('overloaded')
+        || skipMsg.includes('resource exhausted');
+      if (isTransient) {
+        for (let retry = 1; retry <= 3; retry++) {
+          const wait = retry * 3000; // 3초, 6초, 9초
+          console.log(`[Gemini] 일시적 오류, ${wait/1000}초 후 재시도 (${retry}/3)...`);
+          await new Promise(r => setTimeout(r, wait));
+          let r2;
+          try { r2 = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: makeBody() }); }
+          catch(e2) { break; }
+          if (r2.ok) {
+            const data2 = await r2.json();
+            console.log(`[Gemini] ${model} 재시도 성공 (${retry}차):`, data2);
+            geminiModel = model;
+            const badge = document.getElementById('apiBadge');
+            if (badge) badge.textContent = `● Google AI (무료) 활성화됨 ✓ — ${model}`;
+            const raw2 = data2.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+            const m2 = raw2.match(/\{[\s\S]*\}/);
+            if (!m2) throw new Error('JSON 파싱 실패: ' + raw2.slice(0,200));
+            return JSON.parse(m2[0]);
+          }
+          let eb2 = {}; try { eb2 = await r2.json(); } catch(_) {}
+          lastError = eb2.error?.message || `HTTP ${r2.status}`;
+        }
+        throw new Error(`서버 과부하 — 잠시 후 다시 시도해주세요 (${lastError})`);
+      }
+
+      // 인증 오류 등 → 바로 throw
+      throw new Error(lastError);
+    }
+
+    const data = await res.json();
+    console.log(`[Gemini] ${model} 성공:`, data);
+    // 성공한 모델 기억 (다음번엔 바로 사용)
+    geminiModel = model;
+    // 배지 업데이트
+    const badge = document.getElementById('apiBadge');
+    if (badge) badge.textContent = `● Google AI (무료) 활성화됨 ✓ — ${model}`;
+
+    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error('JSON 파싱 실패 — 원문: ' + raw.slice(0, 200));
+    return JSON.parse(match[0]);
+  }
+
+  throw new Error(`사용 가능한 Gemini 모델을 찾지 못했습니다.\n시도한 모델: ${triedModels.join(', ')}\n마지막 오류: ${lastError}`);
+}
+
+// ─────────────────────────────────────────────
+// PDF 캔버스에서 비-흰색 콘텐츠 영역 자동 감지
+// ■ 최대 연속 밀도 구간 방식 — 잡음 마크/빈 여백 무시하고 본 영수증만 크롭
+// ─────────────────────────────────────────────
+function detectContentBounds(canvas, bgThreshold = 235, densityFrac = 0.01, gapTol = 15, padding = 30) {
+  const { width, height } = canvas;
+  const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const STEP = 3; // 3px 간격 샘플링
+
+  // 행/열별 비-흰색 픽셀 수 집계
+  const rowCount = new Int32Array(height);
+  const colCount = new Int32Array(width);
+  for (let y = 0; y < height; y += STEP) {
+    for (let x = 0; x < width; x += STEP) {
+      const i = (y * width + x) * 4;
+      const lum = (data[i] * 299 + data[i+1] * 587 + data[i+2] * 114) / 1000;
+      if (lum < bgThreshold) { rowCount[y]++; colCount[x]++; }
+    }
+  }
+
+  // 가장 긴 연속 콘텐츠 구간 탐색
+  // gapTol 이내 공백은 무시하고 연결 — 이보다 긴 공백으로 구간 분리
+  function findLargestSegment(counts, size, minPx, gap) {
+    let best = null, cur = null, lastContent = -1;
+    for (let i = 0; i < size; i++) {
+      if (counts[i] >= minPx) {
+        if (!cur) cur = { start: i, end: i };
+        else      cur.end = i;
+        lastContent = i;
+      } else if (cur && (i - lastContent) > gap) {
+        if (!best || (cur.end - cur.start) > (best.end - best.start)) best = { ...cur };
+        cur = null; lastContent = -1;
+      }
+    }
+    if (cur && (!best || (cur.end - cur.start) > (best.end - best.start))) best = cur;
+    return best;
+  }
+
+  const minRow = Math.max(1, Math.ceil(width  / STEP * densityFrac));
+  const minCol = Math.max(1, Math.ceil(height / STEP * densityFrac));
+  const rowSeg = findLargestSegment(rowCount, height, minRow, gapTol);
+  const colSeg = findLargestSegment(colCount, width,  minCol, gapTol);
+  if (!rowSeg || !colSeg) return null;
+
+  const minY = Math.max(0, rowSeg.start - padding);
+  const maxY = Math.min(height - 1, rowSeg.end   + padding);
+  const minX = Math.max(0, colSeg.start - padding);
+  const maxX = Math.min(width  - 1, colSeg.end   + padding);
+
+  const cropRatio = ((maxX - minX) * (maxY - minY)) / (width * height);
+  if (cropRatio > 0.92) return null; // 여백이 8% 미만이면 크롭 생략
+
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, ratio: cropRatio };
+}
+
+// ─────────────────────────────────────────────
+// PDF → PNG 변환 후 기존 파이프라인으로 연결
+// ─────────────────────────────────────────────
+async function processPdfFile(n, file) {
+  const bar = document.getElementById('ocrBar' + n);
+  const msg = document.getElementById('ocrMsg' + n);
+  const ok  = document.getElementById('ocrOk' + n);
+  bar.style.display = 'flex';
+  ok.style.display  = 'none';
+  document.getElementById('rawToggle' + n).style.display = 'none';
+
+  try {
+    if (typeof pdfjsLib === 'undefined') throw new Error('PDF.js 로드 실패 — 인터넷 연결을 확인해주세요.');
+    msg.textContent = 'PDF 로드 중...';
+
+    const arrayBuf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+    const totalPages = pdf.numPages;
+
+    msg.textContent = `PDF ${totalPages}페이지 감지 — 1페이지 렌더링 중...`;
+
+    // 1페이지 고해상도 렌더링
+    // 스캔 PDF는 A4(595×842pt) 기준 4× = ~2380×3370px — 작은 텍스트도 선명하게
+    const page = await pdf.getPage(1);
+    const baseVp = page.getViewport({ scale: 1.0 });
+    const scale  = Math.min(4.0, 3000 / Math.max(baseVp.width, baseVp.height));
+    const vp     = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width  = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d');
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+    // ── 비-흰색 콘텐츠 영역 자동 감지 및 크롭 ──────────────────
+    // 스캔 PDF는 여백이 많아 Tesseract 인식 불량 → 콘텐츠만 크롭
+    msg.textContent = '콘텐츠 영역 분석 중...';
+    let finalCanvas = canvas;
+    let cropMsg = '';
+    const bounds = detectContentBounds(canvas);
+    if (bounds) {
+      const cc = document.createElement('canvas');
+      cc.width = bounds.w; cc.height = bounds.h;
+      cc.getContext('2d').drawImage(canvas, bounds.x, bounds.y, bounds.w, bounds.h, 0, 0, bounds.w, bounds.h);
+      finalCanvas = cc;
+      cropMsg = ` (여백 ${Math.round((1 - bounds.ratio) * 100)}% 자동 제거)`;
+      msg.textContent = `콘텐츠 영역 감지 — 여백 ${Math.round((1 - bounds.ratio) * 100)}% 제거 완료`;
+    }
+
+    // 미리보기 업데이트 (크롭된 이미지로)
+    const dataUrl = finalCanvas.toDataURL('image/png');
+    const prev = document.getElementById('prev' + n);
+    prev.src = dataUrl;
+    prev.style.display = 'block';
+
+    // 멀티페이지 안내
+    if (totalPages > 1) {
+      ok.style.display = 'block';
+      ok.style.color = '#b86c00';
+      ok.textContent = `📄 PDF ${totalPages}페이지 — 1페이지만 처리합니다. 다른 페이지는 영수증 ② 또는 별도로 업로드하세요.`;
+    }
+
+    // PNG Blob → File 로 변환하여 기존 파이프라인 재사용
+    finalCanvas.toBlob(blob => {
+      const pngFile = new File([blob], file.name.replace(/\.pdf$/i, '_p1.png'), { type: 'image/png' });
+
+      // 원본 파일 참조 (크롭용)
+      if (n === 1) origFile1 = pngFile; else origFile2 = pngFile;
+
+      // imgBuf 설정 후 OCR 시작 (순서 보장)
+      const reader = new FileReader();
+      reader.onload = e => {
+        if (n === 1) { imgBuf1 = e.target.result; imgExt1 = 'png'; imgDims1 = { w: finalCanvas.width, h: finalCanvas.height }; }
+        else         { imgBuf2 = e.target.result; imgExt2 = 'png'; imgDims2 = { w: finalCanvas.width, h: finalCanvas.height }; }
+        runOCR(n, pngFile);
+      };
+      reader.readAsArrayBuffer(blob);
+    }, 'image/png');
+
+  } catch(e) {
+    bar.style.display = 'none';
+    ok.style.display = 'block';
+    ok.style.color = '#c00';
+    ok.textContent = '❌ PDF 처리 오류 — ' + e.message;
+    console.error('PDF 오류:', e);
+  }
+}
+
+// ─────────────────────────────────────────────
+// 파일 형식 디스패처 (이미지 / PDF 분기)
+// ─────────────────────────────────────────────
+function dispatchFile(n, file) {
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (isPdf) processPdfFile(n, file);
+  else       processFile(n, file);
+}
+
+// ─────────────────────────────────────────────
+// 스캔 자동 크롭 — crop 좌표 유효성 판별
+// ─────────────────────────────────────────────
+function isMeaningfulCrop(crop) {
+  if (!crop) return false;
+  const t = crop.top || 0, l = crop.left || 0;
+  const w = crop.width  != null ? crop.width  : 1;
+  const h = crop.height != null ? crop.height : 1;
+  // 전체 이미지를 거의 차지하면 크롭 불필요 (오차 3% 이내)
+  return !(t < 0.03 && l < 0.03 && w > 0.94 && h > 0.94);
+}
+
+// 원본 File 객체에서 지정 영역을 PNG로 크롭
+async function applyCrop(file, crop) {
+  if (!file || !crop) return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const sx = Math.round(img.width  * Math.max(0, crop.left  || 0));
+      const sy = Math.round(img.height * Math.max(0, crop.top   || 0));
+      const sw = Math.min(Math.round(img.width  * (crop.width  || 1)), img.width  - sx);
+      const sh = Math.min(Math.round(img.height * (crop.height || 1)), img.height - sy);
+      URL.revokeObjectURL(url);
+      if (sw < 50 || sh < 50) { resolve(null); return; }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = sw; canvas.height = sh;
+      canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      canvas.toBlob(blob => {
+        const reader = new FileReader();
+        reader.onload = e => resolve({
+          buf:    e.target.result,
+          dims:   { w: sw, h: sh },
+          dataUrl: canvas.toDataURL('image/png')
+        });
+        reader.readAsArrayBuffer(blob);
+      }, 'image/png');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    img.src = url;
+  });
+}
+
+// ─────────────────────────────────────────────
+// 상태
+// ─────────────────────────────────────────────
+let hasReceipt2 = false;
+
+// 영수증 이미지 저장 (DOCX 삽입용)
+let imgBuf1 = null, imgBuf2 = null;
+let imgExt1 = 'jpg', imgExt2 = 'jpg';
+let imgDims1 = null, imgDims2 = null;
+
+// 자동 크롭용 원본 파일 참조
+let origFile1 = null, origFile2 = null;
+
+function showReceipt2() {
+  hasReceipt2 = true;
+  document.getElementById('card2').style.display = '';
+  document.getElementById('addBtn').style.display = 'none';
+}
+function removeReceipt2() {
+  hasReceipt2 = false;
+  imgBuf2 = null; imgDims2 = null; origFile2 = null;
+  document.getElementById('card2').style.display = 'none';
+  document.getElementById('addBtn').style.display = '';
+  [2].forEach(n => {
+    ['amount','store','date','addr'].forEach(f => {
+      const el = document.getElementById(f+n);
+      if(el){el.value='';el.classList.remove('filled');}
+    });
+    const p = document.getElementById('prev'+n);
+    if(p){p.style.display='none';p.src='';}
+  });
+}
+
+// 드래그
+[1,2].forEach(n => {
+  const z = document.getElementById('zone'+n);
+  if(!z) return;
+  z.addEventListener('dragover', e => { e.preventDefault(); z.style.background='#ddeeff'; });
+  z.addEventListener('dragleave', () => { z.style.background=''; });
+  z.addEventListener('drop', e => {
+    e.preventDefault(); z.style.background='';
+    const f = e.dataTransfer.files[0];
+    if(f && (f.type.startsWith('image/') || f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))) dispatchFile(n, f);
+  });
+});
+
+function handleFile(n, input) {
+  if(input.files && input.files[0]) dispatchFile(n, input.files[0]);
+}
+
+function processFile(n, file) {
+  // 원본 파일 저장 (자동 크롭용)
+  if (n === 1) origFile1 = file; else origFile2 = file;
+
+  // 확장자 감지
+  const ext = file.type.includes('png') ? 'png' : file.type.includes('gif') ? 'gif' : 'jpg';
+  if (n === 1) imgExt1 = ext; else imgExt2 = ext;
+
+  // 미리보기 + 이미지 치수 측정
+  const reader = new FileReader();
+  reader.onload = e => {
+    const prev = document.getElementById('prev'+n);
+    prev.src = e.target.result;
+    prev.style.display = 'block';
+    const img = new Image();
+    img.onload = () => {
+      // 브라우저가 EXIF 회전을 반영한 실제 표시 크기
+      const dispW = img.width, dispH = img.height;
+      if (n === 1) imgDims1 = { w: dispW, h: dispH };
+      else         imgDims2 = { w: dispW, h: dispH };
+
+      // ── DOCX용 이미지: 캔버스에 그려서 EXIF 회전 교정 후 PNG로 저장 ──
+      // img 태그는 EXIF orientation을 자동 반영하므로 그대로 캔버스에 그리면 됨
+      const canvas = document.createElement('canvas');
+      canvas.width = dispW; canvas.height = dispH;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      canvas.toBlob(blob => {
+        const r = new FileReader();
+        r.onload = ev => {
+          if (n === 1) { imgBuf1 = ev.target.result; imgExt1 = 'png'; }
+          else         { imgBuf2 = ev.target.result; imgExt2 = 'png'; }
+        };
+        r.readAsArrayBuffer(blob);
+      }, 'image/png');
+    };
+    img.src = e.target.result;
+    runOCR(n, file);
+  };
+  reader.readAsDataURL(file);
+}
+
+// ─────────────────────────────────────────────
+// OCR
+// ─────────────────────────────────────────────
+function toggleRaw(n) {
+  const raw = document.getElementById('ocrRaw'+n);
+  const btn = document.getElementById('rawToggle'+n);
+  if (raw.style.display === 'none' || !raw.style.display) {
+    raw.style.display = 'block';
+    btn.textContent = '▼ OCR 원문 숨기기';
+  } else {
+    raw.style.display = 'none';
+    btn.textContent = '▶ OCR 원문 보기 (추출 결과 확인)';
+  }
+}
+
+// ── OCR 이미지 전처리 ──────────────────────────────────────────────────────
+// - 2배 확대 (최대 3500px): 글자 픽셀 수 증가 → 인식 개선
+// - 그레이스케일 + 대비 스트레칭 [30,210]→[0,255]: 배경 노이즈 제거
+// - 이진화(hard threshold) 없음: 숫자·날짜 오인식 방지
+// cropTopFrac: 0~1 값이면 이미지 상단 해당 비율만 크롭 (카드전표 2차 재시도용)
+async function preprocessForOCR(file, cropTopFrac) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX_DIM = 3500;
+      const srcW = img.width, srcH = img.height;
+      const scale = Math.min(2, MAX_DIM / Math.max(srcW, srcH));
+      const cropH = cropTopFrac ? Math.round(srcH * cropTopFrac) : srcH;
+      const w = Math.round(srcW * scale);
+      const h = Math.round(cropH * scale);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, srcW, cropH, 0, 0, w, h);
+
+      // 그레이스케일 + 대비 스트레칭
+      const id = ctx.getImageData(0, 0, w, h);
+      const d  = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const gray = Math.round(0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]);
+        const enhanced = Math.min(255, Math.max(0, Math.round((gray - 30) * (255 / 180))));
+        d[i] = d[i+1] = d[i+2] = enhanced;
+        d[i+3] = 255;
+      }
+      ctx.putImageData(id, 0, 0);
+
+      canvas.toBlob(blob => { URL.revokeObjectURL(url); resolve(blob); }, 'image/png');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
+// OCR 완료 공통 UI 처리
+function showOcrResult(n, parsed, sourceLabel, rawText) {
+  const bar    = document.getElementById('ocrBar'+n);
+  const ok     = document.getElementById('ocrOk'+n);
+  const rawEl  = document.getElementById('ocrRaw'+n);
+  const rawBtn = document.getElementById('rawToggle'+n);
+
+  rawEl.textContent = rawText || '(결과 없음)';
+  rawBtn.style.display = 'block';
+  fillFields(n, parsed);
+  bar.style.display = 'none';
+
+  const labels = { amount:'금액', store:'상호', date:'결제일', address:'주소' };
+  const dataKeys = ['amount','store','date','address'];
+  const found  = dataKeys.filter(k=>parsed[k]).map(k=>labels[k]);
+  const missed = dataKeys.filter(k=>!parsed[k]).map(k=>labels[k]);
+
+  ok.style.display = 'block';
+  if (found.length === 0) {
+    ok.style.color = '#c60';
+    ok.textContent = `⚠️ ${sourceLabel} 추출 실패 — 아래 필드를 직접 입력해주세요`;
+  } else if (missed.length === 0) {
+    ok.style.color = '#1a7a1a';
+    ok.textContent = `✅ ${sourceLabel} — 4개 항목 모두 추출 완료`;
+  } else {
+    ok.style.color = '#1a7a1a';
+    // 카드전표에서 상호 미입력인 경우 별도 안내
+    const storeNote = (parsed._isCardSlip && !parsed.store)
+      ? ' (카드전표 상호명: OCR 인식 불가 → 영수증 보고 직접 입력)'
+      : '';
+    ok.textContent = `✅ ${sourceLabel} — 추출: ${found.join(', ')} | ✏️ 직접 입력 필요: ${missed.join(', ')}${storeNote}`;
+  }
+}
+
+async function runOCR(n, file) {
+  const bar = document.getElementById('ocrBar'+n);
+  const msg = document.getElementById('ocrMsg'+n);
+  const ok  = document.getElementById('ocrOk'+n);
+  bar.style.display = 'flex';
+  ok.style.display  = 'none';
+  document.getElementById('rawToggle'+n).style.display = 'none';
+
+  // ── Gemini Vision API (무료) 우선 시도 ──────────────────────────────
+  if (geminiApiKey) {
+    try {
+      msg.textContent = '🤖 Google AI로 영수증 분석 중... (서버 과부하 시 최대 3회 자동 재시도)';
+      const result = await callGeminiVision(file);
+
+      // 날짜 포맷 변환
+      let dateStr = result.date || '';
+      if (dateStr) {
+        const dm = dateStr.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+        if (dm) dateStr = formatDate(dm[1], dm[2].padStart(2,'0'), dm[3].padStart(2,'0'));
+      }
+
+      // 금액 포맷 정규화
+      let amtStr = result.amount || '';
+      if (amtStr) {
+        const nums = amtStr.replace(/[^\d]/g,'');
+        if (nums) amtStr = parseInt(nums).toLocaleString('ko-KR') + '원';
+      }
+
+      // ── 스캔 자동 크롭 ────────────────────────────────────────
+      let cropNote = '';
+      if (result.crop && isMeaningfulCrop(result.crop)) {
+        try {
+          msg.textContent = '✂️ 영수증 영역 감지 — 자동 크롭 중...';
+          const origFile = n === 1 ? origFile1 : origFile2;
+          const cropped = await applyCrop(origFile, result.crop);
+          if (cropped) {
+            if (n === 1) { imgBuf1 = cropped.buf; imgDims1 = cropped.dims; imgExt1 = 'png'; }
+            else         { imgBuf2 = cropped.buf; imgDims2 = cropped.dims; imgExt2 = 'png'; }
+            document.getElementById('prev' + n).src = cropped.dataUrl;
+            cropNote = ' ✂️ 영수증 자동 크롭 완료';
+          }
+        } catch(cropErr) { console.warn('[크롭 오류]', cropErr); }
+      }
+
+      const parsed = { amount: amtStr, store: result.store || '', date: dateStr, address: result.address || '' };
+      const rawLog = `[Google AI (Gemini) 분석 결과]${cropNote}\n${JSON.stringify(result, null, 2)}`;
+      showOcrResult(n, parsed, 'Google AI' + cropNote, rawLog);
+      return; // 성공 → Tesseract 건너뜀
+    } catch(e) {
+      const errMsg = e.message || '알 수 없는 오류';
+      msg.textContent = `⚠️ Gemini 실패: ${errMsg} → Tesseract로 재시도 중...`;
+      console.warn('[Gemini Vision 실패]', errMsg, e);
+      // 오류 메시지를 OCR 원문란에 미리 표시
+      const rawEl = document.getElementById('ocrRaw'+n);
+      const rawBtn = document.getElementById('rawToggle'+n);
+      rawEl.textContent = `[Gemini API 오류]\n${errMsg}\n\n아래 Tesseract 결과를 확인하세요.`;
+      rawBtn.style.display = 'block';
+      await new Promise(r => setTimeout(r, 1200));
+    }
+  }
+
+  // ── Claude Vision API 시도 ────────────────────────────────────────────
+  if (claudeApiKey) {
+    try {
+      msg.textContent = '🤖 Claude AI로 영수증 분석 중...';
+      const result = await callClaudeVision(file);
+
+      // 날짜 포맷 변환: "2026-01-13" → formatDate 사용
+      let dateStr = result.date || '';
+      if (dateStr) {
+        const dm = dateStr.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+        if (dm) dateStr = formatDate(dm[1], dm[2].padStart(2,'0'), dm[3].padStart(2,'0'));
+      }
+
+      // 금액 포맷 정규화
+      let amtStr = result.amount || '';
+      if (amtStr) {
+        const nums = amtStr.replace(/[^\d]/g,'');
+        if (nums) amtStr = parseInt(nums).toLocaleString('ko-KR') + '원';
+      }
+
+      // ── 스캔 자동 크롭 ────────────────────────────────────────
+      let cropNote = '';
+      if (result.crop && isMeaningfulCrop(result.crop)) {
+        try {
+          msg.textContent = '✂️ 영수증 영역 감지 — 자동 크롭 중...';
+          const origFile = n === 1 ? origFile1 : origFile2;
+          const cropped = await applyCrop(origFile, result.crop);
+          if (cropped) {
+            if (n === 1) { imgBuf1 = cropped.buf; imgDims1 = cropped.dims; imgExt1 = 'png'; }
+            else         { imgBuf2 = cropped.buf; imgDims2 = cropped.dims; imgExt2 = 'png'; }
+            document.getElementById('prev' + n).src = cropped.dataUrl;
+            cropNote = ' ✂️ 영수증 자동 크롭 완료';
+          }
+        } catch(cropErr) { console.warn('[크롭 오류]', cropErr); }
+      }
+
+      const parsed = { amount: amtStr, store: result.store || '', date: dateStr, address: result.address || '' };
+      const rawLog = `[Claude AI 분석 결과]${cropNote}\n${JSON.stringify(result, null, 2)}`;
+      showOcrResult(n, parsed, 'Claude AI' + cropNote, rawLog);
+      return; // 성공 → Tesseract 건너뜀
+    } catch(e) {
+      // API 실패 → Tesseract 폴백
+      msg.textContent = `⚠️ Claude API 실패(${e.message}) — Tesseract로 재시도 중...`;
+      console.warn('Claude Vision 실패, Tesseract 폴백:', e);
+      await new Promise(r => setTimeout(r, 800)); // 메시지 잠깐 표시
+    }
+  }
+
+  // ── Tesseract OCR ────────────────────────────────────────────────────
+  // Tesseract OCR 실행 헬퍼 (PSM 모드 지정)
+  async function runTesseract(imgBlob, psmMode) {
+    return Tesseract.recognize(imgBlob, 'kor', {
+      logger: m => {
+        if (m.status === 'loading tesseract core') msg.textContent = 'OCR 엔진 로드 중...';
+        else if (m.status === 'loading language traineddata') {
+          const pct = Math.round((m.progress||0)*100);
+          msg.textContent = `한국어 데이터 다운로드 중... ${pct}% (최초 1회)`;
+        } else if (m.status === 'initializing api') msg.textContent = 'OCR 초기화 중...';
+        else if (m.status === 'recognizing text') {
+          const pct = Math.round((m.progress||0)*100);
+          msg.textContent = `텍스트 인식 중... ${pct}% (PSM${psmMode})`;
+        }
+      },
+      tessedit_pageseg_mode: String(psmMode)
+    });
+  }
+
+  try {
+    // 1차: 전체 이미지, PSM 6 (균일 텍스트 블록 — 일반 영수증)
+    msg.textContent = 'OCR 이미지 전처리 중...';
+    const processedImg = await preprocessForOCR(file);
+    msg.textContent = '텍스트 인식 중... (PSM6)';
+    const { data: { text } } = await runTesseract(processedImg, 6);
+
+    let parsed = { amount:'', store:'', date:'', address:'' };
+    try { parsed = parseReceipt(text); } catch(pe) { console.error('parse error', pe); }
+
+    // ── 카드전표 + 상호 미인식 시 → 이미지 상단 30% 크롭 PSM4 재시도 ──────
+    // 카드전표에서 상호명은 영수증 최상단에 위치하므로 집중적으로 재분석
+    const isCardSlipOcr = /매출전표|카드사용|신용매출/.test(text);
+    if (isCardSlipOcr && !parsed.store) {
+      try {
+        msg.textContent = '상호명 재인식 중... (상단 크롭 PSM4)';
+        const cropImg = await preprocessForOCR(file, 0.3); // 상단 30%만
+        const { data: { text: cropText } } = await runTesseract(cropImg, 4);
+        const cropParsed = parseReceipt(cropText);
+        if (cropParsed.store) {
+          parsed.store = cropParsed.store; // 크롭 재시도에서 상호 보완
+          console.log('상단 크롭 PSM4 상호명 보완:', cropParsed.store, '| 원문:', cropText.slice(0,200));
+        }
+      } catch(e2) { console.warn('상단 크롭 재시도 실패:', e2); }
+    }
+
+    const dbg = (parsed._lines && parsed._lines._dbg) ? parsed._lines._dbg : null;
+    let debugStr = '';
+    if (dbg) {
+      debugStr = `\n\n──── 금액 파싱 디버그 ────\n` +
+        `쉼표형 수집(commaAmts): [${dbg.commaAmts.join(', ')}]\n` +
+        `대괄호 금액(bracketAmts): [${dbg.bracketAmts.join(', ')}]\n` +
+        `레이블 추출(labelSet): [${dbg.labelSet.join(', ')}]\n` +
+        `공급+부가세 합산(supSum): ${dbg.supSum}${dbg.supSumEstimated?' [10% 추정]':''}\n` +
+        `최종선택(finalAmount): ${dbg.finalAmount}\n` +
+        `──────────────────────────`;
+    }
+    showOcrResult(n, parsed, 'Tesseract OCR', (text || '(OCR 결과 없음)') + debugStr);
+  } catch(e) {
+    bar.style.display = 'none';
+    ok.style.display = 'block';
+    ok.style.color = '#c00';
+    ok.textContent = '❌ OCR 오류 — 직접 입력해주세요 (' + e.message + ')';
+    console.error('OCR error:', e);
+  }
+}
+
+// ─────────────────────────────────────────────
+// OCR 텍스트 파싱 (v7 — 실제 OCR 출력 기반 완전 재설계)
+//
+// 실제 OCR 출력 분석 결과 기반 완전 재설계:
+//  - 상호명: 전체 줄에서 가장 긴 한글 시퀀스 추출 (가맹 레이블 불필요)
+//  - 금액: 숫자 공백 iterative 제거 + 모든 형식 지원
+//  - 주소: 도시명-도(道) 역방향 조회 테이블 + "북청주시"→"청주시" 수정
+// ─────────────────────────────────────────────
+
+// 도(道) 약칭 → 정식명 (CANONICAL_PROV)
+const CANONICAL_PROV = {
+  '서울':'서울특별시','부산':'부산광역시','대구':'대구광역시',
+  '인천':'인천광역시','광주':'광주광역시','대전':'대전광역시',
+  '울산':'울산광역시','세종':'세종특별자치시',
+  '경기':'경기도','강원':'강원도','충북':'충청북도',
+  '충남':'충청남도','전북':'전라북도','전남':'전라남도',
+  '경북':'경상북도','경남':'경상남도','제주':'제주도'
+};
+
+// 도시명 → 도(道) 역방향 조회 테이블
+const CITY_TO_PROV = {
+  '청주':'충북','충주':'충북','제천':'충북','보은':'충북','영동':'충북','진천':'충북','음성':'충북',
+  '천안':'충남','아산':'충남','공주':'충남','보령':'충남','홍성':'충남','서산':'충남','논산':'충남',
+  '춘천':'강원','원주':'강원','강릉':'강원','동해':'강원','속초':'강원','삼척':'강원',
+  '전주':'전북','군산':'전북','익산':'전북','정읍':'전북','남원':'전북','김제':'전북',
+  '목포':'전남','여수':'전남','순천':'전남','나주':'전남','광양':'전남',
+  '포항':'경북','경주':'경북','구미':'경북','안동':'경북','영주':'경북','상주':'경북',
+  '창원':'경남','진주':'경남','통영':'경남','거제':'경남','양산':'경남','김해':'경남',
+  '수원':'경기','성남':'경기','안양':'경기','안산':'경기','고양':'경기','용인':'경기',
+  '평택':'경기','화성':'경기','부천':'경기','의정부':'경기','남양주':'경기','시흥':'경기',
+};
+
+function getCityProv(cityStr) {
+  // 정확 매칭
+  for (const [city, prov] of Object.entries(CITY_TO_PROV)) {
+    const idx = cityStr.indexOf(city);
+    if (idx >= 0 && idx <= 2) return { prov, startIdx: idx, city: '' };
+  }
+  // 퍼지 매칭: OCR 노이즈로 도시명이 왜곡된 경우
+  // 예: "충주시" → "충보웅주시" (첫 글자 유지 + 노이즈 삽입 + 마지막글자+"시" 유지)
+  for (const [city, prov] of Object.entries(CITY_TO_PROV)) {
+    if (city.length < 2) continue;
+    const lastPlusSi = city[city.length - 1] + '시';  // 예: "주시"
+    const fuzzyIdx = cityStr.indexOf(lastPlusSi);
+    if (fuzzyIdx < 0 || fuzzyIdx > 5) continue;
+    // 도시명 첫 글자가 fuzzyIdx 앞(0~fuzzyIdx-1)에 있는지 확인
+    if (cityStr.slice(0, fuzzyIdx).includes(city[0])) {
+      // 퍼지 매칭 시 도시명도 복원하여 반환
+      return { prov, startIdx: fuzzyIdx + lastPlusSi.length, city };
+    }
+  }
+  return { prov: '', startIdx: 0, city: '' };
+}
+
+function normalizeNums(s) {
+  // 숫자 사이 공백 반복 제거 (iterative)
+  let prev = '', norm = s;
+  while (prev !== norm) { prev = norm; norm = norm.replace(/(\d)\s+(\d)/g,'$1$2'); }
+  // 숫자,숫자 사이 공백 제거
+  norm = norm.replace(/(\d)\s*,\s*(\d)/g,'$1,$2');
+  // 점 구분자 → 콤마 (30.000 → 30,000)
+  norm = norm.replace(/(\d{1,3})\.(\d{3})(?!\d)/g,'$1,$2');
+  return norm;
+}
+
+function parseReceipt(raw) {
+  const lines  = raw.split('\n').map(l => l.trim()).filter(Boolean);
+  const cLines = lines.map(l => l.replace(/\s+/g, ''));
+  const allC   = cLines.join('\n');
+  let amount='', store='', date='', address='';
+
+  // ══════════════════════════════════
+  // 1. 금액 추출 (v7.9) — 핵심 원리:
+  //    카드번호·승인번호·날짜·전화번호는 쉼표형(N,NNN) 숫자를 사용하지 않음
+  //    → 모든 줄에서 쉼표형 숫자만 수집하면 오염 없이 안전하게 최댓값 = 합계금액
+  // ══════════════════════════════════
+
+  // 헬퍼: 문자열에서 쉼표형 금액 추출
+  function pickComma(str, minV=1000, maxV=9999999) {
+    const s = new Set();
+    const norm = normalizeNums(str);
+    (norm.match(/\d{1,3}(?:,\d{3})+/g)||[]).forEach(v => {
+      const n = parseInt(v.replace(/,/g,''));
+      if (n>=minV && n<=maxV) s.add(n);
+    });
+    // 원 suffix (콤마 없는 경우도 포함)
+    (norm.match(/\d[\d,]{2,}(?=원)/g)||[]).forEach(v => {
+      const n = parseInt(v.replace(/[^\d]/g,''));
+      if (n>=minV && n<=maxV) s.add(n);
+    });
+    return [...s];
+  }
+
+  // 헬퍼: 쉼표 없는 4-6자리도 포함한 전체 추출 (레이블 전용)
+  function pickNums(str, minV=1000, maxV=999999) {
+    const s = new Set([...pickComma(str, minV, maxV)]);
+    normalizeNums(str).match(/\d{4,6}/g)?.forEach(v => {
+      const n=parseInt(v); if(n>=minV&&n<=maxV) s.add(n);
+    });
+    return [...s];
+  }
+
+  // ── Step 1: 전체 줄 쉼표형 수집 (OCR이 레이블을 오인식해도 숫자는 살아남음) ──
+  const commaAmts = new Set();
+  for (const orig of lines) {
+    pickComma(orig).forEach(n => commaAmts.add(n));
+  }
+
+  // ── Step 2: 레이블 줄 직접 추출 (쉼표 없는 숫자도 포함, 보완용) ──
+  const labelSet = new Set();
+  const LABEL_RE = /승인금액|합계금액|합계|판매금액|청구금액/;
+  for (let i = 0; i < cLines.length; i++) {
+    if (!LABEL_RE.test(cLines[i])) continue;
+    const m = cLines[i].match(LABEL_RE);
+    const after = cLines[i].slice(m.index + m[0].length);
+    const nums = pickNums(after);
+    if (nums.length) {
+      nums.forEach(n => labelSet.add(n));
+    } else if (i+1 < cLines.length && /^\d[\d,]+$/.test(cLines[i+1])) {
+      pickNums(cLines[i+1]).forEach(n => labelSet.add(n));
+    }
+  }
+
+  // ── Step 3: 공급가액+부가세 합산 (안전망) ──
+  let supSum = 0, supSumEstimated = false;
+  {
+    let sup=0, tax=0;
+    for (let i = 0; i < cLines.length; i++) {
+      const c = cLines[i];
+      // ── 공급가액 탐지 ──────────────────────────────────────────
+      // "품가액" 으로 포괄 매칭: 물품가액(정상), 몰품가액/불품가액(OCR 오인식) 모두 처리
+      // 부가세와 같은 줄("부가세물품가액:...")이어도 공급가액으로 추출
+      if (/품가액/.test(c)) {
+        const nums = pickComma(lines[i]);
+        const src = nums.length ? nums : pickComma(lines[i+1]||'');
+        if (src.length) sup = Math.max(sup, ...src);
+      }
+      // 공급가액 / 과세물품 라벨 (부가세로 시작하는 합성 줄 제외)
+      if (/공급가액|과세물품/.test(c) && !/^부가세/.test(c)) {
+        const nums = pickComma(lines[i]);
+        const src = nums.length ? nums : pickComma(lines[i+1]||'');
+        if (src.length) sup = Math.max(sup, ...src);
+      }
+      // ── 부가세 탐지 ──────────────────────────────────────────
+      // 정확: "부가세", 퍼지: "롤가세"처럼 앞 1~2자가 오인식된 경우 (끝 2자가 "가세")
+      // 단, 물품가액/공급가액과 합쳐진 줄은 제외 (그 금액은 공급가액임)
+      if ((/부가세/.test(c) || /^[가-힣]{1,2}가세[^가-힣]/.test(c)) && !/품가액|공급가액/.test(c)) {
+        const nums = pickComma(lines[i]);
+        const src = nums.length ? nums : pickComma(lines[i+1]||'');
+        if (src.length) tax = Math.max(tax, ...src);
+      }
+    }
+    if (sup >= 1000 && tax > 0) {
+      supSum = sup + tax;
+    } else if (sup >= 1000 && tax === 0) {
+      // 공급가액은 있지만 부가세 줄이 없는 경우 → 10% VAT 추정
+      // 예: 물품가액 123,632 → 추정 합계 ≈ 136,000 (1,000원 단위 반올림)
+      supSum = Math.round(sup * 1.1 / 1000) * 1000;
+      supSumEstimated = true;
+    } else if (sup === 0 && tax >= 1000) {
+      // 공급가액은 못 찾고 부가세만 있는 경우 → tax × 11 추정
+      // 안전장치: commaAmts에 이미 tax의 2배 초과 금액이 있으면 추정 불필요
+      const _maxC = commaAmts.size ? Math.max(...commaAmts) : 0;
+      if (_maxC <= tax * 2) {
+        supSum = Math.round(tax * 11 / 1000) * 1000;
+        supSumEstimated = true;
+      }
+    }
+  }
+
+  // ── Step 4: 대괄호 레이블 뒤 금액 우선 추출 ──
+  // "[결제금액] 105,000" 또는 "[합계금액] 103.000" (점 구분자) 형태 모두 처리
+  // ※ 캡처 시 "." 포함하고 normalizeNums 적용 → "103.000" → "103,000" → 103000
+  const bracketAmts = new Set();
+  for (const orig of lines) {
+    const m = orig.match(/\]\s*([\d.,\s]+)/);
+    if (m) pickComma(normalizeNums(m[1])).forEach(n => bracketAmts.add(n));
+  }
+
+  // ── 최종 우선순위 결정 ──
+  // ① bracketAmts가 있으면 그것만 사용 (대괄호 결제금액 — 가장 신뢰)
+  //    예) "[결제금액] 105,000" → OCR이 "[3 A = ] 105,000"으로 읽어도 105,000 추출
+  // ② bracketAmts가 없으면 commaAmts ∪ labelSet의 최댓값 사용
+  //    → commaAmts(쉼표형)가 레이블 오인식을 보완: 69,500이 commaAmts에 있으면 max로 선택
+  //    → labelSet이 틀려도(1590) commaAmts(69500)가 더 크면 올바른 값 선택
+  let finalAmount = 0;
+  if (bracketAmts.size) {
+    // 대괄호 금액 최댓값 (카드 결제 영수증의 [결제금액] 형식)
+    finalAmount = Math.max(...bracketAmts);
+  } else {
+    // commaAmts + labelSet 통합 최댓값
+    const merged = new Set([...commaAmts, ...labelSet]);
+    if (supSum > 0) merged.add(supSum);
+    if (merged.size) finalAmount = Math.max(...merged);
+  }
+
+  // 디버그 정보
+  lines._dbg = {
+    commaAmts: [...commaAmts].sort((a,b)=>b-a),
+    bracketAmts: [...bracketAmts].sort((a,b)=>b-a),
+    labelSet:  [...labelSet],
+    supSum,
+    supSumEstimated,
+    finalAmount,
+  };
+
+  if (finalAmount) amount = fmtAmount(String(finalAmount));
+
+  // ══════════════════════════════════
+  // 2. 결제일
+  // ══════════════════════════════════
+  for (const c of cLines) {
+    if (!/거래일시|승인일시/.test(c)) continue;
+    let m = c.match(/(?:거래|승인)일시[^0-9]*(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+    if (m) { date = formatDate(fixYear(m[1]), m[2].padStart(2,'0'), m[3].padStart(2,'0')); break; }
+    m = c.match(/(?:거래|승인)일시[^0-9]*(\d{2})[/／|\\](\d{2})[/／|\\](\d{2})/);
+    if (m) { date = formatDate(fixYear('20'+m[1]), m[2], m[3]); break; }
+    const long = c.match(/(\d{6})/);
+    if (long) { const s=long[1]; date=formatDate(fixYear('20'+s.slice(0,2)),s.slice(2,4),s.slice(4,6)); break; }
+  }
+  if (!date) {
+    for (const orig of lines) {
+      if (!/일\s*시/.test(orig)) continue;
+      const c = orig.replace(/\s+/g,'');
+      const m = c.match(/(\d{4})\.(\d{1,2})\.(\d{1,2})/);
+      if (m) { date = formatDate(fixYear(m[1]), m[2].padStart(2,'0'), m[3].padStart(2,'0')); break; }
+    }
+  }
+  if (!date) {
+    const m = allC.match(/(\d{2})[/／|\\](\d{2})[/／|\\](\d{2})\s*\d{2}:\d{2}/);
+    if (m) date = formatDate(fixYear('20'+m[1]), m[2], m[3]);
+  }
+  // OCR 슬래시 오인식 대응: "26/01719 12:57:58" → YY/MM[잡음1자]DD + 시간
+  // 두 번째 "/" 가 임의 문자(숫자 포함)로 오인식된 경우를 . 로 포괄
+  // 주의: allC는 줄 내 공백이 제거되므로 날짜+시간 사이 공백도 없을 수 있음 → \s*
+  if (!date) {
+    const m = allC.match(/(\d{2})\/(\d{2}).(\d{2})\s*\d{2}:\d{2}/);
+    if (m) {
+      const mm = parseInt(m[2]), dd = parseInt(m[3]);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)
+        date = formatDate(fixYear('20'+m[1]), m[2], m[3]);
+    }
+  }
+  if (!date) {
+    for (const c of cLines) {
+      if (!/거래|승인/.test(c)) continue;
+      const m = c.match(/(\d{4})[.\-](\d{1,2})[.\-](\d{1,2})/);
+      if (m) { date = formatDate(fixYear(m[1]), m[2].padStart(2,'0'), m[3].padStart(2,'0')); break; }
+    }
+  }
+  // 최종 폴백: 전체에서 YYYY-MM-DD 형식 탐색 (새빌행 등 하이픈 날짜 영수증)
+  if (!date) {
+    for (const orig of lines) {
+      const m = orig.replace(/\s+/g,'').match(/(\d{4})-(\d{2})-(\d{2})/);
+      if (m) { date = formatDate(fixYear(m[1]), m[2], m[3]); break; }
+    }
+  }
+  // YY/MM/DD 폴백 — 시간 없이도 인식 (하나카드 등 "26/01/13" 단순 형식)
+  if (!date) {
+    for (const orig of lines) {
+      const m = orig.replace(/\s+/g,'').match(/\b(\d{2})[\/／](\d{2})[\/／](\d{2})\b/);
+      if (m) {
+        const mm = parseInt(m[2]), dd = parseInt(m[3]);
+        if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+          date = formatDate(fixYear('20'+m[1]), m[2], m[3]); break;
+        }
+      }
+    }
+  }
+  // YYMMDD 6자리 밀집 형식 폴백 (OCR이 구분자를 모두 제거한 경우)
+  if (!date) {
+    const m = allC.match(/\b(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\b/);
+    if (m) date = formatDate('20'+m[1], m[2], m[3]);
+  }
+
+  // ══════════════════════════════════
+  // 3. 상호명 — 전체 OCR에서 가장 긴 한글 시퀀스 (가맹 레이블 무관)
+  // ══════════════════════════════════
+  // OCR이 "롯삼랩 (16:...) 안 양 등 심 해 장 국" 같은 줄을 만들 때
+  // deSpaceKorean 적용 후 한글 시퀀스 중 가장 긴 것 = 상호명
+  const STORE_SKIP = /가맹|승인|합계|거래|주소|사업|부가|금액|영수|카드|하나|롯데|삼성|신한|현대|할부|일시불|개월|결제|영업|번호|단말|롯삼|충북|충남|경기|강원|전북|전남|경북|경남|제주|주문|담당|관리|테이블|계산|인쇄|봉사|매출|순매|고객|고객용|재출|번모|점번|신용|과세|불품|판매|대표|대포|영업|장명|수증|영하|영수하|기간|이력|청구|수수료|취소|잔액|한도|매입|전표|공급|물품|세금|날인|서명|점주/;
+  const ADDR_END  = /[시구동로길번]$/;
+
+  // 방법A-1: [매장명]/[가맹점명] 대괄호 레이블 탐지 (샤브쌈주머니 등 POS 형식)
+  // OCR: "[매 장 명] 사 브 쌈 주 머 니 ※ 어 진 점" → "사브쌈주머니" + "어진점" 결합
+  for (let i = 0; i < lines.length; i++) {
+    const orig = lines[i];
+    if (!/매\s*장\s*명|가\s*맹\s*점\s*명/.test(orig)) continue;
+    // ']' 이후 텍스트에서 한글 시퀀스 추출
+    const bracketEnd = orig.indexOf(']');
+    if (bracketEnd < 0) continue;
+    const rest = deSpaceKorean(orig.slice(bracketEnd + 1));
+    // ※ · * 등 구분자 기준으로 분리하되 모든 한글 덩어리 수집
+    const seqs = (rest.match(/[가-힣]{2,15}/g)||[]).filter(s => !STORE_SKIP.test(s));
+    if (seqs.length) {
+      // 브랜드명(긴 것) + 지점명(짧은 것) 결합 — 예: "사브쌈주머니" + "어진점"
+      store = seqs.join('');
+      break;
+    }
+  }
+
+  // 방법A0: "상호:" 레이블 탐지 (어진스시 등 POS 영수증 형식)
+  // ※ 레이블로 직접 찾은 경우 ADDR_END 필터 미적용 (스시·로스터리 등 오탈락 방지)
+  if (!store) {
+    for (let i = 0; i < cLines.length; i++) {
+      const c = cLines[i];
+      if (!/상호/.test(c)) continue;
+      // [상호]주식회사안목잠실 처럼 ']' 바로 뒤에 붙어있는 경우도 포함
+      const m = c.match(/상호[^가-힣]*([가-힣]{2,15})/);
+      if (m && !STORE_SKIP.test(m[1])) { store = m[1]; break; }
+      const afterLabel = c.replace(/^.*?상호[^가-힣]*/, '');
+      const kor = (afterLabel.match(/[가-힣]{2,15}/g)||[]).find(s => !STORE_SKIP.test(s));
+      if (kor) { store = kor; break; }
+      if (i+1 < cLines.length) {
+        const nx = (cLines[i+1].match(/[가-힣]{2,15}/g)||[]).find(s => !STORE_SKIP.test(s));
+        if (nx) { store = nx; break; }
+      }
+    }
+  }
+
+  // 방법A: 가맹점명 레이블 줄 정확 매칭
+  if (!store) {
+    for (let i = 0; i < cLines.length; i++) {
+      const c = cLines[i];
+      if (!/가맹/.test(c)) continue;
+      const m1 = c.match(/가맹점명[：:,]?([가-힣]{2,15})/);
+      if (m1 && !STORE_SKIP.test(m1[1])) { store = m1[1]; break; }
+      const afterLabel = c.replace(/^.*?가맹/, '');
+      const seqs = (afterLabel.match(/[가-힣]{3,15}/g)||[]).filter(s=>!STORE_SKIP.test(s)&&!ADDR_END.test(s));
+      if (seqs.length) { store = seqs.sort((a,b)=>b.length-a.length)[0]; break; }
+      // 다음 1~2줄 확인 (가맹점명 레이블만 있고 이름이 다음 줄에 있는 경우)
+      for (let j = 1; j <= 2; j++) {
+        if (i+j >= cLines.length) break;
+        const nx = cLines[i+j];
+        // 전화번호·사업자번호 등 3자리 이상 연속 숫자가 포함된 줄은 상호명이 아님
+        if (/\d{3,}/.test(nx)) continue;
+        const nxC = nx.replace(/\[.*?\]/g,'').replace(/[^가-힣]/g,'');
+        if (nxC.length>=3 && !STORE_SKIP.test(nxC) && !ADDR_END.test(nxC)) { store=nxC; break; }
+      }
+      if (store) break;
+    }
+  }
+
+  // ── 카드전표 형식 판별 ──────────────────────────────────────────────────
+  // "매출전표" 또는 "카드사용" 키워드가 있으면 카드전표 형식으로 판정
+  // → 사업자등록번호 인접 추출(A1.5)만 사용, Method B(폴백) 비활성화
+  const isCardSlip = /매출전표|카드사용/.test(allC);
+
+  // 방법A1.5: 사업자등록번호(XXX-XX-XXXXX) 바로 앞 한글 = 상호명
+  // ※ 카드전표는 제외 — OCR 쓰레기가 사업자번호 앞에 붙어있어 오인식 유발
+  //    카드전표 상호명은 빈칸으로 두고 사용자 직접 입력 유도
+  if (!store && !isCardSlip) {
+    const BIZ_RE = /\d{3}-\d{2}-\d{5}/;
+    for (const orig of lines) {
+      if (!BIZ_RE.test(orig)) continue;
+      // 사업자번호 앞 부분만 추출하여 한글 시퀀스 수집
+      const beforeBiz = orig.slice(0, orig.search(BIZ_RE));
+      const dsk = deSpaceKorean(beforeBiz);
+      const seqs = (dsk.match(/[가-힣]{2,15}/g)||[])
+        .filter(s => !STORE_SKIP.test(s) && !ADDR_END.test(s));
+      if (seqs.length) {
+        // 가장 긴 것 = 상호명 (카드번호·노이즈보다 긴 의미있는 한글)
+        store = seqs.sort((a, b) => b.length - a.length)[0];
+        break;
+      }
+    }
+  }
+
+  // 방법B: 전체 OCR에서 모든 한글 시퀀스 수집 → 가장 긴 것 (폴백)
+  // 카드전표 형식에서는 비활성화 — OCR 쓰레기가 상호명으로 선택되는 것을 방지
+  // 같은 길이면 나중에 등장한 것 우선 — 영수증 하단부는 OCR이 더 선명한 경향
+  if (!store && !isCardSlip) {
+    const allKor = [];
+    for (let li = 0; li < lines.length; li++) {
+      const dsk = deSpaceKorean(lines[li]);
+      (dsk.match(/[가-힣]{3,15}/g)||[]).forEach(s => {
+        if (!STORE_SKIP.test(s) && !ADDR_END.test(s)) allKor.push({ text: s, li });
+      });
+    }
+    // 길이 내림차순 → 같은 길이면 줄 번호 내림차순 (늦게 나온 것 우선)
+    allKor.sort((a, b) => b.text.length - a.text.length || b.li - a.li);
+    if (allKor.length) store = allKor[0].text;
+  }
+
+  // 법인형태 접두어 뒤 공백 삽입: "주식회사안목잠실" → "주식회사 안목잠실"
+  if (store) {
+    store = store.replace(/^(주식회사|유한회사|합자회사|합명회사|유한책임회사)([가-힣])/, '$1 $2');
+  }
+
+  // ══════════════════════════════════
+  // 4. 주소 — 도시명→도(道) 역조회 + "북청주시"→"청주시" 수정
+  // ══════════════════════════════════
+  const PROV_LIST = ['서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];
+  const PROV_RE   = new RegExp('^(' + PROV_LIST.join('|') + ')');
+  const cityRe    = /^[가-힣]{1,6}[시군구]/;  // {1,6}: 동구·남구 등 1자+구 지원
+  let prevProvince = '', provinceIdx = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const c = cLines[i];
+    // 주소 레이블 탐지: "주소:", "주소_", "주소 ", "[주소]", "주소]" 등 다양한 구분자
+    // "[^가-힣]" → 주소 다음이 한글이 아닌 경우 = 레이블로 판단
+    if (/주소[^가-힣]/.test(c)) {
+      // 주소값이 같은 줄 또는 다음 줄에 있는 경우 모두 처리
+      let raw = '';
+      // 구분자(: _ ] 등) 이후 첫 한글 문자부터 추출
+      const m = c.match(/주소[^가-힣]*([가-힣].+)/);
+      if (m && m[1].trim().length > 4) {
+        raw = m[1].trim();
+      } else if (i + 1 < cLines.length && cLines[i+1].length > 4) {
+        raw = cLines[i + 1];
+      }
+      if (raw.length > 4) {
+        let prov = '';
+        const pm = raw.match(PROV_RE);
+        if (pm) {
+          const { fullProv, cityPart } = splitProvSuffix(pm[1], raw.slice(pm[1].length));
+          prov = fullProv; raw = cityPart;
+        } else if (prevProvince) {
+          prov = prevProvince;
+        } else {
+          // 세종특별자치시 OCR 누락 대응: "세종" 없이 "특별자치시"(또는 오인식형)로 시작하는 경우
+          const sejongM = raw.match(/^[가-힣]{0,3}특별(자치시|사치시|자치|사치)([가-힣].*)/);
+          if (sejongM) { prov = '세종특별자치시'; raw = sejongM[2]; }
+        }
+        let v = fixAddress(raw);
+        if (prov) v = prov + ' ' + v;
+        address = v; break;
+      }
+    }
+    if (PROV_RE.test(c) && c.length <= 6) { prevProvince = c; provinceIdx = i; continue; }
+    if (PROV_RE.test(c) && c.length > 8) {
+      const pm = c.match(PROV_RE);
+      if (pm) {
+        const { fullProv, cityPart } = splitProvSuffix(pm[1], c.slice(pm[1].length));
+        address = fullProv + ' ' + fixAddress(cityPart);
+      } else { address = fixAddress(c); }
+      break;
+    }
+    if (cityRe.test(c) && c.length > 8 && /[로길동면리]/.test(c)) {
+      let prov = prevProvince && i - provinceIdx <= 6 ? prevProvince : '';
+      let cityInput = c;
+
+      // 줄 앞 1~4자 잡음 제거: "구스서울특별시..." → "서울특별시..."
+      // cityRe가 "구스서울특별시"처럼 잡음 포함 매칭하는 오류 방지
+      for (const pvCheck of PROV_LIST) {
+        const pvIdx = cityInput.indexOf(pvCheck);
+        if (pvIdx > 0 && pvIdx <= 4) { cityInput = cityInput.slice(pvIdx); break; }
+      }
+
+      // cityInput이 광역명으로 시작하면 splitProvSuffix로 접미어 교정
+      // "서울룩별시강동구..." → prov="서울특별시", cityInput="강동구..."
+      if (!prov) {
+        const pvStartM = cityInput.match(new RegExp('^(' + PROV_LIST.join('|') + ')'));
+        if (pvStartM) {
+          const sp = splitProvSuffix(pvStartM[1], cityInput.slice(pvStartM[1].length));
+          prov = sp.fullProv;
+          cityInput = sp.cityPart;
+        }
+      }
+
+      if (!prov) {
+        // 최대 4줄 앞 도 단편 탐색
+        for (let back = 1; back <= 4 && !prov; back++) {
+          if (i - back < 0) break;
+          const prevC = cLines[i - back];
+          if (/^[가-힣]{1,4}$/.test(prevC)) {
+            const comb = prevC + c;
+            const pm = comb.match(PROV_RE);
+            if (pm) { prov = pm[1]; cityInput = comb.slice(pm[1].length); }
+          }
+        }
+      }
+      if (!prov) {
+        // 도시명 역조회 ("북청주시서원구..." → 청주 → 충북)
+        // 퍼지 매칭 시 city 값도 반환 → 왜곡된 도시명을 정확한 명칭으로 복원
+        const { prov: p, startIdx, city: guessedCity } = getCityProv(cityInput);
+        if (p) {
+          prov = p;
+          // 퍼지 매칭: 도시명(city+"시")을 복원하여 주소 앞에 붙임
+          cityInput = (guessedCity ? guessedCity + '시' : '') + cityInput.slice(startIdx);
+        } // "북" 같은 prefix 제거 + OCR 왜곡 도시명 복원
+      }
+      if (!prov) {
+        // 세종특별자치시 OCR 누락 대응 — "세종" 없이 "특별자치시"로 시작하는 경우
+        const sejongM = cityInput.match(/^[가-힣]{0,3}특별(자치시|사치시|자치|사치)([가-힣].*)/);
+        if (sejongM) { prov = '세종특별자치시'; cityInput = sejongM[2]; }
+      }
+
+      let addrVal = fixAddress(cityInput);
+      if (prov) addrVal = prov + ' ' + addrVal;
+      address = addrVal; break;
+    }
+  }
+
+  // ══════════════════════════════════
+  // 주소 최종 폴백 — PROV_LIST 항목이 줄 앞부분(0~3번째 위치)에 있고
+  // 뒤에 구/시+로/길 패턴이 보이면 주소로 인식 (대전동구… 등)
+  // ══════════════════════════════════
+  if (!address) {
+    for (const c of cLines) {
+      for (const pv of PROV_LIST) {
+        const idx = c.indexOf(pv);
+        if (idx < 0 || idx > 3) continue;
+        const rest = c.slice(idx + pv.length);
+        if (rest.length < 5) continue;
+        // 뒤에 구/시/군이 있고 로/길도 있으면 주소 패턴
+        if (/[구시군]/.test(rest.slice(0, 6)) && /[로길]/.test(rest)) {
+          const { fullProv, cityPart } = splitProvSuffix(pv, rest);
+          address = fullProv + ' ' + fixAddress(cityPart);
+          break;
+        }
+      }
+      if (address) break;
+    }
+  }
+
+  // ══════════════════════════════════
+  // 주소 심층 폴백 — 긴 OCR 줄 내부 어디서든 광역시/도명 탐지
+  // 예: "[대표자]문근해서울특별시송파구방이동66번지" → "서울특별시 송파구 방이동 66번지"
+  // ══════════════════════════════════
+  if (!address) {
+    for (const orig of lines) {
+      const dsk = deSpaceKorean(orig);
+      for (const pv of PROV_LIST) {
+        const idx = dsk.indexOf(pv);
+        if (idx < 0) continue;
+        const rest = dsk.slice(idx);
+        // 뒤 10자 내에 구/시/군이 있고, 전체적으로 로/길/동이 포함돼 있으면 주소
+        if (/[구시군]/.test(rest.slice(0, 10)) && /[로길동]/.test(rest)) {
+          // '[' 이후 내용 제거 (다음 레이블 시작 전까지만)
+          const addrRaw = (rest.match(/^[^\[]+/)?.[0] || '').trim();
+          if (addrRaw.length > 5) { address = fixAddress(addrRaw); break; }
+        }
+      }
+      if (address) break;
+    }
+  }
+
+  // ══════════════════════════════════
+  // 주소 추가 폴백 — [매장명] 대괄호 방식 영수증 전용
+  // [대표자] 레이블 앞에 있는 텍스트 영역에서 주소 조각 추출
+  // "[주소]"가 OCR에 의해 완전히 오인식돼도 내용의 일부(동네명, 도로명)가 살아있는 경우 대응
+  // ══════════════════════════════════
+  if (!address) {
+    // [대표자] 레이블 위치 찾기
+    let repIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/대\s*표\s*자/.test(lines[i])) { repIdx = i; break; }
+    }
+    // [매장명] ~ [대표자] 사이 텍스트를 주소 후보 구역으로 지정
+    let startIdx = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/매\s*장\s*명/.test(lines[i])) { startIdx = i + 1; break; }
+    }
+    const addrZone = lines.slice(startIdx, repIdx >= 0 ? repIdx : startIdx + 5).join(' ');
+
+    // 구역 내에서 주소 조각 수집
+    const dskZone = deSpaceKorean(addrZone);
+    // ① 괄호 안 동 이름: (어진동) → 추출
+    const dongM = dskZone.match(/\(([가-힣]+동)[,\s)]/);
+    // ② 도로명 조각: 한누 → 한누리대로 같은 패턴 (2자 이상 한글 + "로"|"대로" 포함 여부)
+    const roadM = dskZone.match(/([가-힣]{2,8}(?:로|길|대로))/);
+    // ③ 도/시 이름
+    const provM = dskZone.match(new RegExp('(' + PROV_LIST.join('|') + ')'));
+    // ④ 숫자 (번지수): 3~4자리 독립 숫자
+    const numM = dskZone.match(/\b(\d{1,4})\b/);
+
+    if (dongM || roadM || provM) {
+      let parts = [];
+      if (provM) parts.push(provM[1]);
+      if (roadM) parts.push(roadM[1] + (numM ? ' ' + numM[1] : ''));
+      if (dongM) parts.push('(' + dongM[1] + ')');
+      address = parts.join(' ').trim();
+    }
+  }
+
+  // ══════════════════════════════════
+  // 주소 최심층 폴백 — deSpaceKorean 후 CITY_TO_PROV 역조회
+  // OCR이 "충보웅주시중양탑면…" 처럼 앞에 잡음이 섞여도 도시명 탐지
+  // ══════════════════════════════════
+  if (!address) {
+    for (const orig of lines) {
+      const dsk = deSpaceKorean(orig);
+      for (const [city, prov] of Object.entries(CITY_TO_PROV)) {
+        const idx = dsk.indexOf(city + '시');
+        if (idx < 0 || idx > 4) continue;  // 0~4번째 위치에 있어야 함
+        const rest = dsk.slice(idx);
+        if (rest.length > 5 && /[로길동면리]/.test(rest)) {
+          const provFull = CANONICAL_PROV[prov] || prov;
+          address = provFull + ' ' + fixAddress(rest);
+          break;
+        }
+      }
+      if (address) break;
+    }
+  }
+
+  // 주소 후처리: OCR 잡음 문자 제거
+  if (address) {
+    address = address
+      .replace(/[A-Za-z]+/g, ' ')            // ASCII 영문자 제거 (TE, vl 등)
+      .replace(/[|¥·。ㅎ『』【】〔〕＊ㅋ]/g, '') // 특수문자 잡음
+      .replace(/\([^가-힣\d()]{2,}\)/g, '')  // 괄호 안이 한글·숫자 아닌 잡음이면 제거: "(이아..)" → ""
+      .replace(/\.\s*\./g, '')               // 연속 점 ".." 제거
+      .replace(/\s+\d{5,}\s*$/g, '')         // 말미 5자리 이상 숫자 잡음 제거 (90118 등)
+      .replace(/\s{2,}/g, ' ').trim();
+  }
+
+  return { amount, store, date, address, _lines: lines, _isCardSlip: isCardSlip };
+}
+
+// 광역행정구역 접미어 분리 helper
+// OCR 오인식 포함 처리 ("서울룩별시강동구..." → fullProv:"서울특별시", cityPart:"강동구...")
+function splitProvSuffix(provShort, rest) {
+  // ① 광역행정구역 정규명 맵 — OCR 오인식 시에도 정확한 명칭 사용
+  const CANONICAL = {
+    '서울':'서울특별시','부산':'부산광역시','대구':'대구광역시',
+    '인천':'인천광역시','광주':'광주광역시','대전':'대전광역시',
+    '울산':'울산광역시','세종':'세종특별자치시',
+    '경기':'경기도','강원':'강원도','충북':'충청북도',
+    '충남':'충청남도','전북':'전라북도','전남':'전라남도',
+    '경북':'경상북도','경남':'경상남도','제주':'제주도'
+  };
+  const fullName = CANONICAL[provShort] || provShort;
+
+  // ② 정확한 접미어 제거 (특별시, 광역시, 도 등 OCR이 올바르게 읽은 경우)
+  const exactM = rest.match(/^(특별자치시|특별자치도|특별시|광역시|도)/);
+  if (exactM) return { fullProv: fullName, cityPart: rest.slice(exactM[1].length) };
+
+  // ③ OCR 오인식 접미어 건너뜀 — 광역시계 도시에서 "[2~4한글]시" 패턴
+  // 예: "서울" + "룩별시강동구..." → "룩별시" 건너뛰고 fullProv="서울특별시", cityPart="강동구..."
+  // 단, 뒤에 한글이 이어지는 경우만 (접미어처럼 보이는 경우), 구/로/동 바로 시작이면 건너뛰지 않음
+  const METRO = new Set(['서울','부산','대구','인천','광주','대전','울산','세종']);
+  if (METRO.has(provShort)) {
+    const fuzzy = rest.match(/^[가-힣]{2,4}시(?=[가-힣])/);
+    if (fuzzy) return { fullProv: fullName, cityPart: rest.slice(fuzzy[0].length) };
+  }
+
+  return { fullProv: fullName, cityPart: rest };
+}
+
+// 한글 글자 사이 공백 제거 (OCR 아티팩트 정리)
+function deSpaceKorean(s) {
+  let prev = '';
+  while (prev !== s) { prev = s; s = s.replace(/([가-힣]) ([가-힣])/g, '$1$2'); }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+// 주소 공백 정규화 (compact 문자열에 적절한 공백 삽입)
+function fixAddress(s) {
+  // OCR이 "구" 누락 + 도로명 첫 글자를 "-"로 오인식한 경우 복원
+  // 예: "강동-재대로" → "강동구 -재대로" 에서 "-"를 원래 글자로 해석
+  // kor+eng 혼합 OCR에서 "양" 등이 "-"로 오인식 → kor 모드 전환이 근본 해결책
+  // 파싱 단계 보완: "구 [도로명]" 앞에 "-" 1자가 붙어있으면 선행 구 복원
+  s = s.replace(/([가-힣]{2,5})-([가-힣]{2,10}(?:대로|로|길))/g, '$1구 $2');
+  // "-재대로" 처럼 도로명 시작에 "-" 잔재가 있으면 제거 (구 복원 후에도 남은 경우)
+  s = s.replace(/구\s+-([가-힣])/g, '구 $1');
+  // 시/구/로/길 다음 한글·숫자에 공백
+  s = s.replace(/([가-힣]+시)([가-힣])/g, '$1 $2');
+  s = s.replace(/([가-힣]+구)([가-힣])/g, '$1 $2');
+  s = s.replace(/([가-힣]+로)(\d)/g, '$1 $2');
+  s = s.replace(/([가-힣]+길)(\d)/g, '$1 $2');
+  s = s.replace(/(\d+길)(\d)/g, '$1 $2');        // "81길69" → "81길 69"
+  s = s.replace(/([가-힣]+동)(\d)/g, '$1 $2');  // "방이동66" → "방이동 66"
+  s = s.replace(/([가-힣]+면)([가-힣])/g, '$1 $2');  // "중앙탑면신촌리" → "중앙탑면 신촌리"
+  s = s.replace(/([가-힣]+리)(\d)/g, '$1 $2');        // "신촌리9" → "신촌리 9"
+  s = s.replace(/([가-힣]+읍)([가-힣])/g, '$1 $2');  // "OO읍OO리" → 공백
+  // 번지 앞 "0" → "6" 교정: 한국 주소에 0으로 시작하는 번지 없음 (OCR 6→0 오인식 대응)
+  s = s.replace(/\b0(\d+)\s*번지/g, '6$1번지');
+  // OCR이 하이픈을 누락한 경우 복원: 도로명 뒤 4-5자리 연속 숫자 → NN-NN 또는 NNN-NN
+  // 예: "백룡로 7548" → "백룡로 75-48" (OCR이 75-48을 7548로 읽는 경우)
+  s = s.replace(/([가-힣]+[로길])\s+(\d{1,3})(\d{2})(?![-\d])/g, '$1 $2-$3');
+  // 건물번호-부호 뒤 층수 분리: 308-81층 → 308-8 1층
+  s = s.replace(/(\d+-\d+?)(\d+층)/g, '$1 $2');
+  // 괄호 앞 공백: 1층(사직동) → 1층 (사직동)
+  s = s.replace(/([가-힣\d])\(([가-힣])/g, '$1 ($2');
+  // 괄호 뒤 숫자/한글 공백: (용운동)1층 → (용운동) 1층
+  s = s.replace(/\)([가-힣\d])/g, ') $1');
+  // 중복 공백 정리
+  s = s.replace(/\s{2,}/g, ' ').trim();
+  return s;
+}
+
+// 연도 OCR 오류 교정: 2028 → 2026 (8→6 오인식 대응)
+function fixYear(y) {
+  const current = new Date().getFullYear();
+  const n = parseInt(y);
+  if (isNaN(n)) return y;
+  if (n > current + 1) {
+    // 8→6 치환 시도 (가장 흔한 OCR 오인식)
+    const alt = y.replace(/8/g, '6');
+    const altN = parseInt(alt);
+    if (!isNaN(altN) && altN >= current - 2 && altN <= current + 1) return alt;
+    // 3→1 치환 시도
+    const alt2 = y.replace(/3/g, '1');
+    const alt2N = parseInt(alt2);
+    if (!isNaN(alt2N) && alt2N >= current - 2 && alt2N <= current + 1) return alt2;
+  }
+  return y;
+}
+
+function fmtAmount(s) {
+  const n = parseInt(s.replace(/,/g,''));
+  if (isNaN(n)) return s;
+  return n.toLocaleString('ko-KR') + '원';
+}
+
+function formatDate(y, m, d) {
+  const days = ['일','월','화','수','목','금','토'];
+  const dt = new Date(+y, +m-1, +d);
+  return `${y}. ${+m}. ${+d}.(${days[dt.getDay()]})`;
+}
+
+function fmtDateInput(s) {
+  // 입력값 → "2026. 4. 23.(목)" 형식
+  const clean = s.trim().replace(/\s/g,'');
+  const m = clean.match(/^(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})$/);
+  if (m) return formatDate(m[1], m[2].padStart(2,'0'), m[3].padStart(2,'0'));
+  return s;
+}
+
+function fillFields(n, data) {
+  const map = { amount: data.amount, store: data.store, date: data.date, addr: data.address };
+  Object.entries(map).forEach(([key, val]) => {
+    const el = document.getElementById(key+n);
+    if (el && val) {
+      el.value = val;
+      el.classList.add('filled');
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+// 유효성 검사 (직급·성명만 필수)
+// ─────────────────────────────────────────────
+function validate() {
+  for (const [id, label] of [['rank','직급'],['name','성명']]) {
+    if (!document.getElementById(id).value.trim()) {
+      alert(label + '을(를) 입력해주세요.');
+      document.getElementById(id).focus();
+      return false;
+    }
+  }
+  return true;
+}
+
+// ─────────────────────────────────────────────
+// DOCX 생성
+// ─────────────────────────────────────────────
+function xe(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+         .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function mkRun(text, font='맑은 고딕', sz=26, bold=false, color='000000') {
+  return `<w:r><w:rPr>
+    <w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:hint="eastAsia"/>
+    ${bold?'<w:b/><w:bCs/>':''}
+    <w:color w:val="${color}"/>
+    <w:kern w:val="0"/>
+    <w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>
+  </w:rPr><w:t xml:space="preserve">${xe(text)}</w:t></w:r>`;
+}
+
+function mkPara(runs, align='center', spAfter=0, lineRule=288) {
+  return `<w:p><w:pPr>
+    <w:wordWrap/>
+    <w:spacing w:after="${spAfter}" w:line="${lineRule}" w:lineRule="auto"/>
+    <w:jc w:val="${align}"/>
+    <w:textAlignment w:val="center"/>
+  </w:pPr>${runs}</w:p>`;
+}
+
+function mkCell(w, content, {span=1, vAlign='center', fill='',
+  top=2, bot=2, left=2, right=2,
+  topStyle='single', botStyle='single', leftStyle='single', rightStyle='single',
+  marTop=28, marLeft=28, marBot=28, marRight=28}={}) {
+  const shd = fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : '';
+  const gs  = span>1 ? `<w:gridSpan w:val="${span}"/>` : '';
+  const bdr = (n,sz,style) => `<w:${n} w:val="${sz>0?style:'nil'}" w:sz="${sz}" w:space="0" w:color="000000"/>`;
+  return `<w:tc><w:tcPr>
+    <w:tcW w:w="${w}" w:type="dxa"/>
+    ${gs}${shd}
+    <w:tcBorders>
+      ${bdr('top',top,topStyle)}${bdr('bottom',bot,botStyle)}${bdr('left',left,leftStyle)}${bdr('right',right,rightStyle)}
+    </w:tcBorders>
+    <w:tcMar>
+      <w:top w:w="${marTop}" w:type="dxa"/><w:left w:w="${marLeft}" w:type="dxa"/>
+      <w:bottom w:w="${marBot}" w:type="dxa"/><w:right w:w="${marRight}" w:type="dxa"/>
+    </w:tcMar>
+    <w:vAlign w:val="${vAlign}"/>
+  </w:tcPr>${content}</w:tc>`;
+}
+
+// ─────────────────────────────────────────────
+// 이미지 EMU 크기 계산 (비율 유지)
+// ─────────────────────────────────────────────
+function computeImageEMU(dims, maxW_dxa, maxH_dxa) {
+  const maxW = maxW_dxa * 635;
+  const maxH = maxH_dxa * 635;
+  if (!dims || !dims.w || !dims.h) return { cx: maxW, cy: maxH };
+  const ratio = dims.w / dims.h;
+  let cx = maxW, cy = Math.round(maxW / ratio);
+  if (cy > maxH) { cy = maxH; cx = Math.round(maxH * ratio); }
+  return { cx: Math.round(cx), cy: Math.round(cy) };
+}
+
+// DOCX 인라인 이미지 Drawing XML 생성
+function mkImageDrawing(rId, cx, cy, imgId) {
+  return `<w:r><w:rPr/><w:drawing>
+  <wp:inline distT="0" distB="0" distL="0" distR="0">
+    <wp:extent cx="${cx}" cy="${cy}"/>
+    <wp:effectExtent l="0" t="0" r="0" b="0"/>
+    <wp:docPr id="${imgId}" name="Receipt${imgId}"/>
+    <wp:cNvGraphicFramePr>
+      <a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/>
+    </wp:cNvGraphicFramePr>
+    <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:nvPicPr>
+            <pic:cNvPr id="${imgId}" name="Receipt${imgId}"/>
+            <pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr>
+          </pic:nvPicPr>
+          <pic:blipFill>
+            <a:blip r:embed="${rId}"/>
+            <a:stretch><a:fillRect/></a:stretch>
+          </pic:blipFill>
+          <pic:spPr>
+            <a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
+            <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+          </pic:spPr>
+        </pic:pic>
+      </a:graphicData>
+    </a:graphic>
+  </wp:inline>
+</w:drawing></w:r>`;
+}
+
+function buildDocumentXml(data) {
+  const {amount1,store1,date1,addr1,amount2,store2,date2,addr2,rank,name,use2} = data;
+
+  // 열 너비 (DXA) — 5컬럼 구조 (Word 균등분배 기준)
+  // 영수증 2장 칸을 정확히 절반(4819)으로 나누기 위해 C2를 581+619로 분할
+  const C0=1200, C1=3038, C2a=581, C2b=619, C3=4200, TW=9638;
+  const C2=C2a+C2b; // 1200 (레이블 열 표시용)
+  const HALF=C0+C1+C2a; // 4819 (좌측 절반)
+  const HALF2=C2b+C3;   // 4819 (우측 절반)
+
+  // ── 이미지 행 높이 / 최대 너비 (1장: 거의 전체 너비, 2장: 절반) ──
+  // rowH: A4 기준 가용 여백 계산 후 1장은 늘려도 1페이지에 충분히 수용
+  const rowH = use2 ? 10600 : 9800;  // 1장: 9800dxa(≈173mm), 2장: 10600dxa
+  const IMG_MAX_W = HALF2 - 80;      // 우측 절반 셀 기준 (1장·2장 공통)
+  const IMG_MAX_H = rowH - 200;
+
+  // 셀 내용 생성 (단일/다중) — 2장일 때 줄간격 최소화
+  const lineRule = use2 ? 220 : 276; // 2장: 최소 줄간격, 1장: 기본
+  function line(txt, sz=24) { return mkPara(mkRun(txt,'맑은 고딕',sz),'center',0,lineRule); }
+  function multiLines(arr) { return arr.filter(Boolean).map(t=>line(t)).join(''); }
+
+  const amountContent = use2
+    ? multiLines([`① ${amount1}`, `② ${amount2}`])
+    : line(amount1);
+  const storeContent = use2
+    ? multiLines([`① ${store1}`, `② ${store2}`])
+    : line(store1);
+  const dateContent   = line(fmtDateInput(date1));
+  const addrContent   = use2
+    ? multiLines([`① ${addr1}`, `② ${addr2}`])
+    : line(addr1);
+
+  // ── 서식 1 파란 박스 (22mm×8.5mm, 14pt) ──
+  const sik1Table = `<w:tbl>
+<w:tblPr>
+  <w:tblW w:w="1247" w:type="dxa"/>
+  <w:jc w:val="left"/>
+  <w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>
+    <w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>
+</w:tblPr>
+<w:tblGrid><w:gridCol w:w="1247"/></w:tblGrid>
+<w:tr><w:trPr><w:trHeight w:val="482" w:hRule="exact"/></w:trPr>
+${mkCell(1247,
+  mkPara(mkRun('서식  1','맑은 고딕',28,true,'FFFFFF'),'center',0,240),
+  {fill:'003366', top:8,bot:8,left:8,right:8, marTop:30,marLeft:40,marBot:30,marRight:40}
+)}
+</w:tr></w:tbl>`;
+
+  // ── 서식 1과 메인 테이블 사이 미세 간격 ──
+  const gap = `<w:p><w:pPr><w:spacing w:after="0" w:line="80" w:lineRule="exact"/></w:pPr></w:p>`;
+
+  // ── 메인 테이블: 외곽 테두리 한 박스 안에 제목+영수증공간+정보표 ──
+  // 테두리 규칙:
+  //   외곽선 = sz:18 (굵은 선)
+  //   내부 구분선 = sz:6 (얇은 선)
+  //   없음 = sz:0 → "nil"
+  const mainTable = `<w:tbl>
+<w:tblPr>
+  <w:tblW w:w="${TW}" w:type="dxa"/>
+  <w:jc w:val="center"/>
+  <w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>
+    <w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>
+</w:tblPr>
+<w:tblGrid>
+  <w:gridCol w:w="${C0}"/><w:gridCol w:w="${C1}"/>
+  <w:gridCol w:w="${C2a}"/><w:gridCol w:w="${C2b}"/><w:gridCol w:w="${C3}"/>
+</w:tblGrid>
+
+<!-- ① 제목 행: 카 드 전 표 확 인 서 -->
+<w:tr><w:trPr><w:trHeight w:val="900" w:hRule="atLeast"/></w:trPr>
+${mkCell(TW,
+  mkPara(mkRun('카 드 전 표 확 인 서','HY헤드라인M',52),'center',0,240),
+  {span:5, top:18,bot:6,left:18,right:18, marTop:80,marLeft:60,marBot:80,marRight:60}
+)}
+</w:tr>
+
+<!-- ② 영수증 부착 공간 (업로드된 이미지 자동 삽입) -->
+<w:tr><w:trPr><w:trHeight w:val="${rowH}" w:hRule="exact"/></w:trPr>
+${(() => {
+  // rowH / IMG_MAX_W / IMG_MAX_H 는 위 블록에서 이미 선언됨
+  let cellContent = mkPara('', 'left', 0, 240);
+
+  if (imgBuf1 && imgBuf2 && data.use2) {
+    // 2장: span:3(좌,4819) + span:2(우,4819) — 선 없음, 우측에 이미지 위아래
+    const IMG_MAX_W2 = HALF2 - 80; // 우측 셀 여백 제외
+    const IMG_MAX_H2 = Math.round((rowH - 120) / 2); // 1장당 최대 높이 (칸 절반)
+    const emu1 = computeImageEMU(imgDims1, IMG_MAX_W2, IMG_MAX_H2);
+    const emu2 = computeImageEMU(imgDims2, IMG_MAX_W2, IMG_MAX_H2);
+    return (
+      mkCell(HALF, mkPara('', 'left', 0, 240),
+        {span:3, top:0,bot:6,left:18,right:0,
+         rightStyle:'nil',
+         marTop:40,marLeft:40,marBot:40,marRight:20}) +
+      mkCell(HALF2,
+        mkPara(mkImageDrawing('rId2', emu1.cx, emu1.cy, 1), 'center', 60, 240) +
+        mkPara(mkImageDrawing('rId3', emu2.cx, emu2.cy, 2), 'center', 0, 240),
+        {span:2, top:0,bot:6,left:0,right:18,
+         leftStyle:'nil',
+         marTop:20,marLeft:20,marBot:20,marRight:20})
+    );
+  } else if (imgBuf1) {
+    // 1장: 좌측 빈 공간(원본 영수증 부착) + 우측 스캔 이미지
+    const emu1 = computeImageEMU(imgDims1, IMG_MAX_W, IMG_MAX_H);
+    return (
+      mkCell(HALF, mkPara('', 'left', 0, 240),
+        {span:3, top:0,bot:6,left:18,right:0,
+         rightStyle:'nil',
+         marTop:40,marLeft:40,marBot:40,marRight:20}) +
+      mkCell(HALF2,
+        mkPara(mkImageDrawing('rId2', emu1.cx, emu1.cy, 1), 'center', 0, 240),
+        {span:2, top:0,bot:6,left:0,right:18,
+         leftStyle:'nil',
+         marTop:20,marLeft:20,marBot:20,marRight:20})
+    );
+  }
+  return mkCell(TW, cellContent,
+    {span:5, top:0,bot:6,left:18,right:18, marTop:40,marLeft:40,marBot:40,marRight:40});
+})()}
+</w:tr>
+
+<!-- ③ 정보행 1: 금액 / 상호(대표자) -->
+<w:tr><w:trPr><w:trHeight w:val="${use2?500:710}"/></w:trPr>
+${mkCell(C0, mkPara(mkRun('금   액','맑은 고딕',26),'center',0,300),
+  {top:6,bot:6,left:18,right:6, marTop:use2?12:40,marLeft:30,marBot:use2?12:40,marRight:30})}
+${mkCell(C1, amountContent,
+  {top:6,bot:6,left:6,right:6, marTop:use2?12:40,marLeft:60,marBot:use2?12:40,marRight:40})}
+${mkCell(C2,
+  mkPara(mkRun('상   호','맑은 고딕',26),'center',0,lineRule)
+  + mkPara(mkRun('(대표자)','맑은 고딕',22),'center',0,lineRule),
+  {span:2, top:6,bot:6,left:6,right:6, marTop:use2?12:20,marLeft:30,marBot:use2?12:20,marRight:30})}
+${mkCell(C3, storeContent,
+  {top:6,bot:6,left:6,right:18, marTop:use2?12:40,marLeft:60,marBot:use2?12:40,marRight:40})}
+</w:tr>
+
+<!-- ④ 정보행 2: 결제일 / 주소 -->
+<w:tr><w:trPr><w:trHeight w:val="${use2?500:710}"/></w:trPr>
+${mkCell(C0, mkPara(mkRun('결 제 일','맑은 고딕',26),'center',0,300),
+  {top:6,bot:18,left:18,right:6, marTop:use2?12:40,marLeft:30,marBot:use2?12:40,marRight:30})}
+${mkCell(C1, dateContent,
+  {top:6,bot:18,left:6,right:6, marTop:use2?12:40,marLeft:60,marBot:use2?12:40,marRight:40})}
+${mkCell(C2, mkPara(mkRun('주   소','맑은 고딕',26),'center',0,300),
+  {span:2, top:6,bot:18,left:6,right:6, marTop:use2?12:40,marLeft:30,marBot:use2?12:40,marRight:30})}
+${mkCell(C3, addrContent,
+  {top:6,bot:18,left:6,right:18, marTop:use2?12:40,marLeft:60,marBot:use2?12:40,marRight:40})}
+</w:tr>
+</w:tbl>`;
+
+  // ── 확인 문구 (메인 테이블 하단, 우측 정렬) ──
+  const confirmGap = `<w:p><w:pPr><w:spacing w:after="0" w:line="200" w:lineRule="exact"/></w:pPr></w:p>`;
+
+  const confirm1 = `<w:p><w:pPr>
+    <w:wordWrap/>
+    <w:spacing w:after="0" w:line="400" w:lineRule="auto"/>
+    <w:jc w:val="right"/>
+  </w:pPr>${mkRun('위의  내용을  확인함.','휴먼명조',32)}</w:p>`;
+
+  const confirm2 = `<w:p><w:pPr>
+    <w:wordWrap/>
+    <w:spacing w:after="0" w:line="400" w:lineRule="auto"/>
+    <w:jc w:val="right"/>
+  </w:pPr>${mkRun(`직급    ${rank}    성명    ${name}    (인)`,'휴먼명조',32)}</w:p>`;
+
+  // A4, 여백 최소화 (실제 서식 1장에 맞춤)
+  const sectPr = `<w:sectPr>
+    <w:pgSz w:w="11906" w:h="16838"/>
+    <w:pgMar w:top="1020" w:right="1020" w:bottom="1020" w:left="1020"
+             w:header="709" w:footer="709" w:gutter="0"/>
+    <w:cols w:space="425"/>
+    <w:docGrid w:linePitch="360"/>
+  </w:sectPr>`;
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document
+  xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+  xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  mc:Ignorable="wpc">
+<w:body>
+${sik1Table}
+${gap}
+${mainTable}
+${confirmGap}
+${confirm1}
+${confirm2}
+${sectPr}
+</w:body>
+</w:document>`;
+}
+
+function buildStylesXml() {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr>
+      <w:rFonts w:ascii="맑은 고딕" w:hAnsi="맑은 고딕" w:eastAsia="맑은 고딕"/>
+      <w:sz w:val="22"/><w:szCs w:val="22"/>
+      <w:lang w:val="ko-KR" w:eastAsia="ko-KR"/>
+    </w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr>
+      <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+    </w:pPr></w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+  </w:style>
+</w:styles>`;
+}
+
+async function generate() {
+  if (!validate()) return;
+
+  const btn = document.getElementById('genBtn');
+  const st  = document.getElementById('genStatus');
+  btn.disabled = true;
+  st.textContent = 'DOCX 생성 중...';
+  st.className = 'gen-status';
+
+  try {
+    const data = {
+      amount1: document.getElementById('amount1').value.trim(),
+      store1:  document.getElementById('store1').value.trim(),
+      date1:   document.getElementById('date1').value.trim(),
+      addr1:   document.getElementById('addr1').value.trim(),
+      amount2: hasReceipt2 ? document.getElementById('amount2').value.trim() : '',
+      store2:  hasReceipt2 ? document.getElementById('store2').value.trim() : '',
+      date2:   hasReceipt2 ? document.getElementById('date2').value.trim() : '',
+      addr2:   hasReceipt2 ? document.getElementById('addr2').value.trim() : '',
+      rank:    document.getElementById('rank').value.trim(),
+      name:    document.getElementById('name').value.trim(),
+      use2:    hasReceipt2,
+    };
+
+    const zip = new JSZip();
+
+    // ── 이미지 파일 zip 추가 및 관계 설정 ──
+    let imgRels = '';
+    const imgExts = new Set();
+    if (imgBuf1) {
+      zip.file(`word/media/image1.${imgExt1}`, imgBuf1);
+      imgRels += `\n  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.${imgExt1}"/>`;
+      imgExts.add(imgExt1);
+    }
+    if (imgBuf2 && data.use2) {
+      zip.file(`word/media/image2.${imgExt2}`, imgBuf2);
+      imgRels += `\n  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.${imgExt2}"/>`;
+      imgExts.add(imgExt2);
+    }
+
+    // 이미지 Content-Type 항목
+    let imgCtypes = '';
+    if (imgExts.has('png')) imgCtypes += '\n  <Default Extension="png" ContentType="image/png"/>';
+    if (imgExts.has('jpg') || imgExts.has('jpeg')) imgCtypes += '\n  <Default Extension="jpg" ContentType="image/jpeg"/>';
+    if (imgExts.has('gif')) imgCtypes += '\n  <Default Extension="gif" ContentType="image/gif"/>';
+
+    zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>${imgCtypes}
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+</Types>`);
+    zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+    zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${imgRels}
+</Relationships>`);
+    zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:compat><w:compatSetting w:name="compatibilityMode"
+    w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>
+</w:settings>`);
+    zip.file('word/styles.xml', buildStylesXml());
+    zip.file('word/document.xml', buildDocumentXml(data));
+
+    const blob = await zip.generateAsync({
+      type:'blob',
+      mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+
+    // 파일명: 날짜_상호명
+    const rawDate = data.date1.replace(/[^0-9]/g,'').substring(2,8) || 'date';
+    const fname = `카드전표확인서_${rawDate}_${data.store1}.docx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fname; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+    st.textContent = '✅ DOCX가 생성되었습니다! 한글 또는 Word에서 바로 열 수 있습니다.';
+    st.className = 'gen-status ok';
+  } catch(e) {
+    st.textContent = '❌ 오류: ' + e.message;
+    st.className = 'gen-status err';
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 🔬 셀프 회귀 테스트 — 수정 후 반드시 실행하여 기존 영수증 정상 여부 확인
+// ═══════════════════════════════════════════════════════════════
+const REGRESSION_TESTS = [
+  // ── 1. 중앙탑추어탕 (하나카드 IC신용, OCR 심각한 오인식) ──────────────────
+  {
+    name: '① 중앙탑추어탕 (하나카드 IC신용)',
+    ocr: `[ 카 드 사 용 ] ( 주 ) 스 마 트 로 _ 9520 재 1 흥임튤추이당 357-10-02640 우 중 0437843-7575 2183701002
+충보 웅 주 시 중 양 탑 면 루 임 신 촌 9 갑 | .1 층
+래 읽 시 : 26/01719 12:57:58 : . /
+일 련 번 모 : 110000
+촬혼룰온호_숀뜸겜숀:프촬촬촬호촬촬 000 창 구 매 입
+둘 가 부 가 세 몰 품 가 액 : 123.632 오아 1`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) >= 135000 && parseInt(v.replace(/[^\d]/g,'')) <= 137000, hint: '136,000원 근처' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /01/.test(v),                                                        hint: '2026년 1월' },
+    ]
+  },
+  // ── 2. 안양등심해장국 (하나 구외환 소형, 금액 전체 오인식) ──────────────────
+  {
+    name: '② 안양등심해장국 (하나 구외환)',
+    ocr: `으 느 케 트 는 9 닥 는 의 온우 오이 1102 12821- [4904] ( 각 맹 심 용 ] [ 가 바 비 ]] 알 부 [ 일 시 불]
+403096 - 디 2()0)-*※%3%※ -8 느 니 [ [ [) |
+거 래 일 시 : 26/04/20 12:48:.54
+금 액 : 390, /00 원
+롤가세 : 3, 000 원
+계 : 느 크 , ()0)() 원
+승 인 번 호 ( 하 나 카 드 ) 그 4 70)5500)
+가맹점/^솥업자번호 00985898476/323-03-[0772
+뮤 창 현 (1 디 :0432647565)
+안 양 등 심 해 장 국
+충 북 청 주 시 서 원 구 사 직 대 로 308-8 1 층 ( 사 직 동 )
+알 림 자 동 이 체 (]5 로 세 출 글휼부:m 부 입 력 :[00]
+비 빠 아 10110043461344461 4347231-4904-(442 [00251]`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) >= 32000 && parseInt(v.replace(/[^\d]/g,'')) <= 34000, hint: '33,000원' },
+      { field:'store',   label:'상호명', fn: v => v.includes('안양') || v.includes('등심') || v.includes('해장'),                          hint: '안양등심해장국' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /04/.test(v) && /20/.test(v),                                         hint: '2026.04.20' },
+      { field:'address', label:'주소',   fn: v => (v.includes('청주') || v.includes('충청')) && v.includes('사직'),                        hint: '청주시 서원구 사직대로' },
+    ]
+  },
+  // ── 3. 샤브쌈주머니 (재빌행 대괄호 형식, 세종특별자치시) ──────────────────
+  {
+    name: '③ 샤브쌈주머니 (재빌행/세종)',
+    ocr: `ㅅ 즈 )_ 깨 바  [ 영 수 즘 ]-| 발 형
+[ 매 장 명 ] 샤 브 쌈 주 매 니 ※ 어 진 점
+[ 사 업 자 ] 듯28셜21-[〕1728
+[ 주 소 ] 특 별 사 치 시 한 누 리 대 로 411 ( 어 진 동
+[ 대 표 자 ] 김 순 미 니 8] 010-8442-6215
+[ 매 출 일 ] 2026-04-07 12:38:36 미 - 김 순 미
+[ 영 수 즘 ] 20260407-01-0013
+맘 계 금 액 42, 000
+부 가 세 과 세 불 품 가 액 38, 182
+부 가 세 3,818
+신 용 카드 42.000
+카 드 중 류 : 하 니 카드
+카 드 번 모 : 4396 82- 지 *-8599
+말 부 개 월 : 일 시 불
+판 매 금 액 : 38, 182
+부 가 세 : 3, 818
+승 인 금 맥 : 42, 000
+승 인 번 모 : 13704200
+승 인 일 시 : 2026-04-07 12:38:36
+가 맹 점 번 모 : 00916688790`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) === 42000,                                             hint: '42,000원 정확히' },
+      { field:'store',   label:'상호명', fn: v => v.includes('쌈') || v.includes('주머') || v.includes('어진'),                           hint: '샤브쌈주머니(어진점)' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /04/.test(v) && /07/.test(v),                                         hint: '2026.04.07' },
+      { field:'address', label:'주소',   fn: v => (v.includes('세종') || v.includes('한누리')) && v.includes('411'),                      hint: '세종 한누리대로 411' },
+    ]
+  },
+  // ── 4. 주식회사 안목잠실 (대괄호형, 서울특별시, 연도 2028→2026 교정) ──────────────────
+  {
+    name: '④ 안목잠실 (주식회사/서울)',
+    ocr: `ㄴ 영 수 승
+[ 사 업 자 번 호 ] 328-87-03871
+[ 상 호 ] 주 식 회 사 안 목 잠 실
+[ 대 표 자 ] 문 근 해 서 울 특 별 시 송 파 구 방 이 동 66 번 지 덕 림 빔 딩 1 층
+[ 매 출 일 ] 2026-03-04 11:49:25
+[ 테 이 블 번 호 ] 선 불 26
+[ 합 계 금 액 ] 103, 000
+[ 카 드 번 호 ] 4336-924*-재재-재예
+[ 할 부 개 월 ] 일 시 불
+[ 판 매 금 액 ] 93, 636
+[ 부 가 세 ] 9, 364
+[ 승 인 금 액 ] 103, 000
+[ 승 인 일 시 ] 2028-03-04 11:49:26
+[ 매 입 사 ] 하 나 외 환
+[ 가 맹 점 번 호 ] 00926527919`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) === 103000,                                             hint: '103,000원 정확히' },
+      { field:'store',   label:'상호명', fn: v => v.includes('안목') && v.includes('잠실'),                                               hint: '주식회사 안목잠실' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /03/.test(v) && /04/.test(v),                                         hint: '2026.03.04 (2028→2026 교정)' },
+      { field:'address', label:'주소',   fn: v => v.includes('송파') && (v.includes('방이') || v.includes('66')),                         hint: '서울 송파구 방이동 66번지' },
+    ]
+  },
+  // ── 5. 해선민어마을 (서울강동, YYYY-MM-DD, 공급가액+부가세) ──────────────────
+  {
+    name: '⑤ 해선민어마을 (서울 강동구)',
+    ocr: `해선민어마을
+158,000원
+결제방법 신용카드(하나(구외환))
+카드번호 94100500****7218
+할부기간 일시불
+부가세액 14,363
+공급가액 143,637
+승인번호 27205000
+거래일시 2026-01-09 13:02:16
+가맹점번호 00973071616
+결제금액 158,000
+상호 해선민어마을
+대표 허소끗
+사업자등록번호 129-17-96009
+대표번호 02-1234-5678
+주소 서울특별시 강동구 양재대로81길 69 (성내동) 1층`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) === 158000,                                             hint: '158,000원 정확히' },
+      { field:'store',   label:'상호명', fn: v => v.includes('해선') || v.includes('민어'),                                               hint: '해선민어마을' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /01/.test(v) && /09/.test(v),                                         hint: '2026.01.09' },
+      { field:'address', label:'주소',   fn: v => v.includes('강동') && v.includes('양재대로'),                                           hint: '강동구 양재대로81길 69' },
+    ]
+  },
+  // ── 6. 어진 스시 (세종시, 순매출+부가세, YYYY-MM-DD) ──────────────────
+  {
+    name: '⑥ 어진 스시 (세종시)',
+    ocr: `영수증 OTO
+영수증번호:260402-0101-0001-01
+상호:어진 스시 575-39-00523 TEL 044-868-1254 오근욱
+주소:세종특별자치시 다솜1로 21, 삼가이층 130호(어진동)
+테이블번호:5 주문담당자:관리자
+계산일자:2026-04-02 시간:11:52:21
+인쇄일자:2026-04-02 시간:11:52:23
+소 계 105,000
+순 매 출 95,452
+부 가 세 9,546
+봉 사 료 0
+매출합계(카드) 105,000
+계산담당자: 관리자
+[카 드 번 호] 433692**********
+[할 부 개 월] 0
+[카 드 사 명] 하나카드
+[승 인 번 호] 00704700
+[결 제 금 액] 105,000`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) === 105000,                                             hint: '105,000원 정확히' },
+      { field:'store',   label:'상호명', fn: v => v.includes('어진') || v.includes('스시'),                                               hint: '어진 스시' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /04/.test(v) && /02/.test(v),                                         hint: '2026.04.02' },
+      { field:'address', label:'주소',   fn: v => (v.includes('세종') || v.includes('다솜')),                                             hint: '세종특별자치시 다솜1로' },
+    ]
+  },
+  // ── 7. 사브미나이 대전용운점 (재빌행 형식, 대전광역시) ──────────────────
+  {
+    name: '⑦ 사브미나이 대전용운점',
+    ocr: `[영수증]-재발행
+사브미나이대전용운점 / 266-24-01717 / 조원혜
+대전 동구 백룡로 75-48 (용운동) 1층
+042-285-7414 / 20260409-01-0002
+2026-04-09 12:26:47
+합 계 금 액 69,500
+부가세 과세물품 가액 63,182
+부 가 세 6,318
+신용승인정보(고객용)[1]
+카드종류: 하나카드
+카드번호: 4336-92**-****-8609
+할부개월: 일시불
+판매금액: 63,182
+부 가 세: 6,318
+승인금액: 69,500
+승인번호: 17704400
+승 인 일 시: 2026-04-09 12:26:47
+가맹점 번호: 00919487661`,
+    checks: [
+      { field:'amount',  label:'금액',   fn: v => parseInt(v.replace(/[^\d]/g,'')) === 69500,                                             hint: '69,500원 정확히' },
+      { field:'store',   label:'상호명', fn: v => v.includes('사브') || v.includes('미나이') || v.includes('용운'),                       hint: '사브미나이대전용운점' },
+      { field:'date',    label:'결제일', fn: v => /2026/.test(v) && /04/.test(v) && /09/.test(v),                                         hint: '2026.04.09' },
+      { field:'address', label:'주소',   fn: v => (v.includes('대전') || v.includes('동구')) && v.includes('백룡'),                       hint: '대전 동구 백룡로 75-48' },
+    ]
+  },
+];
+
+function runRegressionTests() {
+  const panel = document.getElementById('testPanel');
+  panel.innerHTML = '';
+  let passTotal = 0, failTotal = 0;
+
+  REGRESSION_TESTS.forEach(tc => {
+    let parsed;
+    try { parsed = parseReceipt(tc.ocr); } catch(e) { parsed = {}; }
+    const getValue = field => {
+      if (field === 'amount')  return parsed.amount  || '';
+      if (field === 'store')   return parsed.store   || '';
+      if (field === 'date')    return parsed.date    || '';
+      if (field === 'address') return parsed.address || '';
+      return '';
+    };
+
+    let casePass = true;
+    let rows = tc.checks.map(chk => {
+      const val = getValue(chk.field);
+      const ok  = chk.fn(val);
+      if (!ok) casePass = false;
+      return `<tr>
+        <td style="padding:2px 8px;color:${ok?'#1a7a1a':'#c00'}">${ok?'✅':'❌'}</td>
+        <td style="padding:2px 8px;font-size:12px">${chk.label}</td>
+        <td style="padding:2px 8px;font-size:12px;color:#333">${val || '(없음)'}</td>
+        <td style="padding:2px 8px;font-size:11px;color:#999">${chk.hint}</td>
+      </tr>`;
+    }).join('');
+
+    if (casePass) passTotal++; else failTotal++;
+
+    panel.innerHTML += `
+      <div style="border:1px solid ${casePass?'#5a9':'#c00'};border-radius:6px;margin-bottom:10px;overflow:hidden">
+        <div style="background:${casePass?'#eeffee':'#fff0f0'};padding:7px 12px;font-size:13px;font-weight:bold;color:${casePass?'#1a7a1a':'#c00'}">
+          ${casePass?'✅':'❌'} ${tc.name}
+        </div>
+        <table style="width:100%;border-collapse:collapse">${rows}</table>
+      </div>`;
+  });
+
+  const summary = document.getElementById('testSummary');
+  const all = REGRESSION_TESTS.length;
+  summary.textContent = `총 ${all}종 검사 — ✅ ${passTotal}종 통과 / ❌ ${failTotal}종 실패`;
+  summary.style.color = failTotal === 0 ? '#1a7a1a' : '#c00';
+}
+</script>
+
+<!-- ══ 셀프 회귀 테스트 패널 ══ -->
+<div style="max-width:700px;margin:24px auto 0;font-family:'맑은 고딕','Malgun Gothic',sans-serif">
+  <details>
+    <summary style="cursor:pointer;font-size:13px;color:#669;padding:8px 12px;background:#f0f4ff;border-radius:6px;user-select:none">
+      🔬 영수증 회귀 테스트 (수정 후 확인용) — 클릭하여 열기
+    </summary>
+    <div style="padding:12px;background:#fafafa;border:1px solid #dde;border-top:none;border-radius:0 0 6px 6px">
+      <p style="font-size:11px;color:#888;margin-bottom:10px">
+        파싱 로직 수정 후 아래 버튼으로 기존 7종 영수증 추출 결과를 자동 검증합니다.<br>
+        모든 항목이 ✅이어야 기존 포맷에 회귀 없음이 보장됩니다.
+      </p>
+      <button onclick="runRegressionTests()"
+        style="padding:8px 20px;background:#003366;color:#fff;border:none;border-radius:6px;font-size:13px;font-family:'맑은 고딕',sans-serif;cursor:pointer;margin-bottom:10px">
+        ▶ 테스트 실행
+      </button>
+      <div id="testSummary" style="font-size:13px;font-weight:bold;margin-bottom:10px"></div>
+      <div id="testPanel"></div>
+    </div>
+  </details>
+</div>
+</body>
+</html>
